@@ -51,8 +51,9 @@ export function ComingUp({ homes }) {
               </span>
               {v.kind === "inspection" ? (
                 <p className="req-note">
-                  Chuck will look at the common areas (such as the kitchen, living areas, laundry, basement and utility room) and the outside. No
-                  bedrooms, unless that&apos;s the only way into the attic. You don&apos;t need to be home. Please let anyone you live with know.
+                  Chuck will look at the common areas only: the kitchen, living areas, laundry, utility room and outside, and the basement unless
+                  someone lives there. Bedrooms are your personal space, so he won&apos;t go into them (the only exception is if a bedroom is the only way
+                  into the attic). You don&apos;t need to be home. Please let anyone you live with know.
                 </p>
               ) : (
                 <p className="req-note">A repair visit for your request. If this time doesn&apos;t work, call us at {SITE.phone}.</p>

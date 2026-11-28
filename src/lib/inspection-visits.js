@@ -80,7 +80,7 @@ async function sendNotice(kind, { address, at, oldAt, inspector, tenants }) {
           ["When", `${when}, about 1 hour`],
           ["Who", `${inspector}, IRep's maintenance contractor`],
           ["Why", "Routine twice-a-year property inspection"],
-          ["Where", "Common areas (such as the kitchen, living areas, laundry, basement and utility room) and the outside. No bedrooms, unless that's the only way into the attic."],
+          ["Where", "Common areas only: the kitchen, living areas, laundry, utility room and outside, and the basement unless someone lives there. Bedrooms are your personal space, so he won't go into them (the only exception is if a bedroom is the only way into the attic)."],
         ];
   const extra =
     kind === "cancelled"

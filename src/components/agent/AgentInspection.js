@@ -370,7 +370,7 @@ function DueRow({ x, onStart, onChange }) {
             {count === null
               ? "Checking who gets the notice…"
               : count
-                ? `The notice goes by email to ${count} tenant${count === 1 ? "" : "s"}, asking them to tell anyone without an email on file. Common areas only; no bedrooms unless it's the attic access.`
+                ? `The notice goes by email to ${count} tenant${count === 1 ? "" : "s"}, asking them to tell anyone without an email on file. Common areas only (not a basement someone lives in); no bedrooms, unless one is the only way into the attic.`
                 : "No tenant here has an email on file. You'll need to give them written notice yourself, at least 24 hours ahead."}
           </span>
           <div className="req-actions">
