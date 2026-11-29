@@ -128,6 +128,17 @@ export async function POST(request) {
   else if (kind === "certificate_of_service") built = buildCertificate(f, ids);
   else built = buildNForm(kind, f, ids, owner);
 
+  // A lease that starts after the linked tenancy's move-out is for the next tenant: link it to the
+  // upcoming tenancy that starts then (if any), never to the departing tenant's.
+  if (kind === "lease" && f.tenancy_id && f.start_date) {
+    const { data: linked } = await sb.from("tenancies").select("id, unit_id, status, move_out_date, end_date").eq("id", f.tenancy_id).maybeSingle();
+    const leaving = linked && (linked.status === "notice" || linked.move_out_date) && f.start_date > (linked.move_out_date || linked.end_date || "");
+    if (leaving) {
+      const { data: up } = await sb.from("tenancies").select("id").eq("unit_id", linked.unit_id).eq("status", "upcoming").eq("start_date", f.start_date).limit(1);
+      f.tenancy_id = up?.[0]?.id || null;
+    }
+  }
+
   const title = titleFor(kind, f);
   const emailSubject = (str(f.email_subject) || `Please sign: ${title}`).slice(0, 100);
   const templateId = KIND_TEMPLATES[kind].map((k) => ids[k]).join(",");

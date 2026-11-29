@@ -141,7 +141,13 @@ export default function UnitTenancy({ id }) {
             </>
           )}
           <NoticesPanel tenancyId={current.id} />
-          <RecordSignatures type="tenancy" id={current.id} />
+          <RecordSignatures
+            type="tenancy"
+            id={current.id}
+            onNotice={current.status === "notice" || Boolean(current.move_out_date)}
+            unitId={unit.id}
+            nextTenancyId={next?.id || null}
+          />
           {next ? (
             <CurrentTenancy key={`${next.id}-${next.status}`} tenancy={next} onChanged={reload} heading="Next Tenancy" />
           ) : starting ? (
