@@ -54,6 +54,7 @@ export default function SignatureDetail({ id }) {
   useEffect(() => {
     reload();
   }, [reload]);
+  const [ready, setReady] = useState(false);
 
   // Back from DocuSign's sending screen. "Continue" there doesn't send: the portal sends it here,
   // through the API (so it's counted toward the plan's yearly limit).
@@ -63,12 +64,9 @@ export default function SignatureDetail({ id }) {
     if (!event) return;
     const lockToken = q.get("lockToken") || q.get("locktoken") || "";
     window.history.replaceState(null, "", window.location.pathname);
-    if (/^send$/i.test(event)) {
-      act("send", { lockToken }, "Sent for signature through the DocuSign API.");
-    } else if (lockToken) {
-      // Back or Save and close: just release the draft so it can be opened again.
-      docusignApi(`/requests/${id}`, { body: { action: "unlock", lockToken } }).catch(() => null);
-    }
+    // Release DocuSign's edit lock either way; nothing is sent until "Send for Signature" is clicked here.
+    if (lockToken) docusignApi(`/requests/${id}`, { body: { action: "unlock", lockToken } }).catch(() => null);
+    if (/^send$/i.test(event)) setReady(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
@@ -86,6 +84,21 @@ export default function SignatureDetail({ id }) {
     } finally {
       setBusy("");
     }
+  }
+
+  // The draft (or sent) document as a PDF, read straight from DocuSign.
+  async function previewPdf() {
+    const win = window.open("", "_blank");
+    const { data } = await getBrowserClient().auth.getSession();
+    const res = await fetch(`/api/docusign/request-pdf?id=${id}`, { headers: { Authorization: `Bearer ${data?.session?.access_token || ""}` } }).catch(() => null);
+    if (!res?.ok) {
+      win?.close();
+      const out = res ? await res.json().catch(() => ({})) : {};
+      return setMessage({ text: out.error || "Couldn't open the PDF.", tone: "err" });
+    }
+    const url = URL.createObjectURL(await res.blob());
+    if (win) win.location = url;
+    else window.location.href = url;
   }
 
   // N4 arrears paid: void its open Certificate(s) of Service.
@@ -170,6 +183,23 @@ export default function SignatureDetail({ id }) {
 
       {row.status === "error" && row.error ? <div className="warnbox">DocuSign error: {row.error}</div> : null}
       {row.void_reason ? <div className="warnbox">Voided: {row.void_reason}</div> : null}
+      {ready && row.status === "draft" ? (
+        <div className="okbox stack" style={{ gap: 8 }} role="status">
+          <b>Ready to send?</b>
+          <span className="small">Nothing has been sent yet. Send it when you&apos;re happy with it, or check it again first.</span>
+          <div className="req-actions">
+            <button type="button" className="btn primary sm" disabled={Boolean(busy)} onClick={() => { setReady(false); act("send", {}, "Sent for signature through the DocuSign API."); }}>
+              {busy === "send" ? "Sending…" : "Send for Signature"}
+            </button>
+            <button type="button" className="btn ghost sm" onClick={previewPdf}>
+              Preview PDF
+            </button>
+            <button type="button" className="link-btn small" onClick={() => setReady(false)}>
+              Not Yet
+            </button>
+          </div>
+        </div>
+      ) : null}
       {state.paid ? (
         <div className="okbox stack" style={{ gap: 8 }} role="note">
           <span>
@@ -201,9 +231,14 @@ export default function SignatureDetail({ id }) {
             </button>
           ) : null}
           {row.status === "draft" && row.envelope_id ? (
-            <button type="button" className="btn primary sm" disabled={Boolean(busy)} onClick={() => act("send", {}, "Sent for signature through the DocuSign API.")}>
-              {busy === "send" ? "Sending…" : "Send for Signature"}
-            </button>
+            <>
+              <button type="button" className="btn ghost sm" onClick={previewPdf}>
+                Preview PDF
+              </button>
+              <button type="button" className="btn primary sm" disabled={Boolean(busy)} onClick={() => act("send", {}, "Sent for signature through the DocuSign API.")}>
+                {busy === "send" ? "Sending…" : "Send for Signature"}
+              </button>
+            </>
           ) : null}
           {row.status === "draft" && row.envelope_id && ["lease", "N1", "N4", "N5", "certificate_of_service"].includes(row.kind) ? (
             <button type="button" className="btn ghost sm" disabled={Boolean(busy)} onClick={() => act("relayout", {}, "Field positions updated to match the latest template. Open it in DocuSign to check, then send.")}>

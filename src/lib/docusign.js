@@ -294,7 +294,12 @@ export async function releaseLock(id, lockToken) {
 export async function senderViewUrl(id, returnUrl) {
   const data = await ds(`/envelopes/${id}/views/sender`, {
     method: "POST",
-    body: { returnUrl, viewAccess: "envelope", settings: { sendButtonAction: "redirect", backButtonAction: "redirect", showDiscardAction: "false" } },
+    body: {
+      returnUrl,
+      viewAccess: "envelope",
+      // Opens on the document itself (fields and all) so it can be read before Continue.
+      settings: { startingScreen: "Tagger", sendButtonAction: "redirect", backButtonAction: "redirect", showDiscardAction: "false" },
+    },
   });
   return data.url;
 }
