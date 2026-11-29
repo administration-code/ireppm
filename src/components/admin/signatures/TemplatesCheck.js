@@ -3,6 +3,26 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { docusignApi, openInTab } from "@/lib/signatures";
+import { getBrowserClient } from "@/lib/supabase";
+
+// A blank PDF of a template, straight from DocuSign (nothing is sent).
+async function downloadBlank(kind) {
+  const { data } = await getBrowserClient().auth.getSession();
+  const res = await fetch(`/api/docusign/template-pdf?kind=${encodeURIComponent(kind)}`, { headers: { Authorization: `Bearer ${data?.session?.access_token || ""}` } });
+  if (!res.ok) {
+    const out = await res.json().catch(() => ({}));
+    return alertBox(out.error || "Couldn't download it.");
+  }
+  const blob = await res.blob();
+  const name = (res.headers.get("Content-Disposition") || "").match(/filename="([^"]+)"/)?.[1] || `${kind}.pdf`;
+  const url = URL.createObjectURL(blob);
+  const a = Object.assign(document.createElement("a"), { href: url, download: name });
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+const alertBox = (msg) => console.error("[templates]", msg);
 
 export default function TemplatesCheck() {
   const [state, setState] = useState({ loading: true });
@@ -53,6 +73,11 @@ export default function TemplatesCheck() {
               <h2 id={`tpl-${t.key}`} className="sub-title">
                 {t.names?.[0] || t.key}
               </h2>
+              {t.id ? (
+                <button type="button" className="btn ghost sm" style={{ justifySelf: "start" }} onClick={() => downloadBlank(t.key)}>
+                  Download Blank PDF
+                </button>
+              ) : null}
               <span className={`pill ${!t.id ? "sig-bad" : problems ? "sig-wait" : "sig-ok"}`}>
                 {!t.id ? "Not found" : problems ? `${problems} missing` : "All good"}
               </span>
