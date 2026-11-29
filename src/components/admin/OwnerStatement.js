@@ -11,6 +11,7 @@ import { ITEM_KIND_LABEL, PAYOUT_METHOD_LABEL, nextPeriodStart, signedMoney, toP
 import StatementItemForm from "./StatementItemForm";
 import PayoutForm from "./PayoutForm";
 import LeasingFeeHelper from "./LeasingFeeHelper";
+import StatementBalances from "./StatementBalances";
 import { HoldRentForm, OpenHolds } from "./RentHolds";
 import ClearedTag, { useClearing } from "./accounting/ClearedTag";
 import { lockedMessage } from "@/lib/accounting";
@@ -299,6 +300,8 @@ export default function OwnerStatement({ propertyId, period }) {
             </>
           ) : null}
         </section>
+
+        <StatementBalances propertyId={propertyId} period={period} />
 
         <section className="stmt-section" aria-labelledby="stmt-deduct">
           <h2 id="stmt-deduct">Fees, Work Orders and Adjustments</h2>
