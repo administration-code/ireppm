@@ -110,7 +110,13 @@ export async function buildToday(sb) {
 
   // 1b. Reported to FrontLobby but now paid up: update FrontLobby, then mark it Paid on the Rent page.
   const owingIds = new Set(owing.map((b) => b.tenancy_id));
-  const flPaid = [...flOf.values()].filter((r) => (r.status || "reported") !== "paid" && r.status !== "removed" && !owingIds.has(r.tenancy_id));
+  const flCand = [...flOf.values()].filter((r) => r.tenancy_id && !["paid", "removed"].includes(r.status || "reported") && !owingIds.has(r.tenancy_id));
+  // Only tenancies whose rent the portal tracks (charges on file) can be called paid up.
+  const { data: flBal } = flCand.length
+    ? await sb.from("tenancy_balances").select("tenancy_id, charged").in("tenancy_id", flCand.map((r) => r.tenancy_id))
+    : { data: [] };
+  const flTracked = new Set((flBal || []).filter((b) => Number(b.charged || 0) > 0).map((b) => b.tenancy_id));
+  const flPaid = flCand.filter((r) => flTracked.has(r.tenancy_id));
   if (flPaid.length) {
     const { data: flTen } = await sb
       .from("tenancies")

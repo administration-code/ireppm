@@ -305,7 +305,7 @@ export default function RentBoard() {
         )}
       </section>
 
-      <CreditReports arrears={arrears} tenancies={state.tenancies} refreshKey={state.lastReported} />
+      <CreditReports arrears={arrears} balances={state.balances} tenancies={state.tenancies} refreshKey={state.lastReported} />
     </div>
   );
 }
