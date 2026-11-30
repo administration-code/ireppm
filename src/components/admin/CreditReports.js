@@ -118,7 +118,7 @@ export default function CreditReports({ arrears = [], balances = [], tenancies =
         Credit Reporting and Collections
       </h2>
       <p className="small">
-        Tenants reported to FrontLobby, with where each one stands. When someone pays up, update FrontLobby, then tap Paid here.
+        Tenants reported to FrontLobby, with where each one stands. When someone pays up, update FrontLobby, then tap Paid here. &ldquo;Not tracked&rdquo; means the portal has no rent record for them (former tenants), so update their status yourself.
       </p>
       {!ready105 ? <div className="warnbox">Run migration 0105 to track the status of each report.</div> : null}
       {ready105 && !ready106 ? <div className="warnbox">Run migration 0106 to log former tenants who aren&apos;t in the portal.</div> : null}
@@ -127,15 +127,15 @@ export default function CreditReports({ arrears = [], balances = [], tenancies =
       ) : !open.length ? (
         <p className="small">Nobody is reported right now.</p>
       ) : (
-        <div className="table-wrap">
-          <table className="data">
+        <div className="table-scroll">
+          <table className="admin-table">
             <thead>
               <tr>
                 <th scope="col">Tenant</th>
                 <th scope="col">Unit</th>
                 <th scope="col">Type</th>
                 <th scope="col">Reported</th>
-                <th scope="col" className="r">Amount reported</th>
+                <th scope="col" className="r">Amount</th>
                 <th scope="col" className="r">Owing now</th>
                 <th scope="col">Status</th>
               </tr>
@@ -148,7 +148,7 @@ export default function CreditReports({ arrears = [], balances = [], tenancies =
                 const update = inPortal && r.status !== "paid" && now <= 0;
                 return (
                   <tr key={r.id}>
-                    <td className="addr">
+                    <td className="addr" style={{ maxWidth: 260 }}>
                       {w.name}
                       {r.note && !/^(Started from the Rent page|Reported in FrontLobby directly)$/.test(r.note) ? (
                         <>
@@ -159,10 +159,10 @@ export default function CreditReports({ arrears = [], balances = [], tenancies =
                     </td>
                     <td>{w.unitId ? <Link href={`/admin/units/${w.unitId}`}>{w.place}</Link> : w.place || "—"}</td>
                     <td>{label(KINDS, r.kind)}</td>
-                    <td>{shortDate(String(r.reported_at).slice(0, 10))}</td>
-                    <td className="r num">{r.amount_owing != null ? money(r.amount_owing) : "—"}</td>
+                    <td style={{ whiteSpace: "nowrap" }}>{shortDate(String(r.reported_at).slice(0, 10))}</td>
+                    <td className="r num" style={{ whiteSpace: "nowrap" }}>{r.amount_owing != null ? money(r.amount_owing) : "—"}</td>
                     <td className={`r num${now > 0 ? " owing" : ""}`}>
-                      {inPortal ? money(now) : <span className="small">Not in portal rent</span>}
+                      {inPortal ? money(now) : <span className="small" style={{ whiteSpace: "nowrap" }}>Not tracked</span>}
                       {update ? (
                         <>
                           <br />
@@ -173,13 +173,14 @@ export default function CreditReports({ arrears = [], balances = [], tenancies =
                       ) : null}
                     </td>
                     <td>
-                      <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+                      <div style={{ display: "flex", flexWrap: "nowrap", gap: 4 }}>
                         {REPORT_STATUS.map(([k, l]) => (
                           <button
                             key={k}
                             type="button"
                             aria-pressed={r.status === k}
                             className={`btn ${r.status === k ? "primary" : "ghost"} sm`}
+                            style={{ whiteSpace: "nowrap" }}
                             onClick={() => setStatus(r, k)}
                             disabled={busy || !ready105}
                           >
