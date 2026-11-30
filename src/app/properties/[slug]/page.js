@@ -102,7 +102,20 @@ export default async function ListingPage({ params }) {
               </span>
             </div>
             <p className="small">First and last month's rent due at signing. Tenant insurance required.</p>
-            <ListingActions listing={{ id: l.id, slug: l.slug }} sample={sample} />
+            {l.on_hold_at ? (
+              <div className="boxed stack" style={{ gap: 6 }}>
+                <b>Application being reviewed</b>
+                <span className="small">
+                  We&apos;re reviewing an application for this rental, so we&apos;re not booking showings right now. You can still apply, and we&apos;ll be in
+                  touch if it becomes available again.
+                </span>
+                <Link className="btn ghost sm" href={`/account?apply=${encodeURIComponent(l.id)}`}>
+                  Apply Anyway
+                </Link>
+              </div>
+            ) : (
+              <ListingActions listing={{ id: l.id, slug: l.slug }} sample={sample} />
+            )}
           </aside>
         </div>
       </div>

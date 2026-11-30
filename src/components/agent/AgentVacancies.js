@@ -10,6 +10,7 @@ import { shortDate } from "@/lib/rent";
 const TYPES = ["Apartment", "House", "Townhouse", "Room"];
 const UTILS = { all: "All utilities included", water: "Water included, tenant pays hydro and gas", none: "Tenant pays all utilities" };
 const utilKey = (text) => (/^All/.test(text || "") ? "all" : /^Water/.test(text || "") ? "water" : /^Tenant/.test(text || "") ? "none" : "");
+const HOW = [["in person", "In Person"], ["text", "Text"], ["phone", "Phone"], ["written notice", "Written Notice"]];
 const blank = { unit_id: "", rent: "", available_on: "", property_type: "Apartment", beds: "1", baths: "1", utilities: "", description: "", visibility: "link" };
 
 async function call(method, body) {
@@ -115,6 +116,9 @@ export default function AgentVacancies() {
   const [copied, setCopied] = useState("");
   const [busy, setBusy] = useState(false);
   const [justShowed, setJustShowed] = useState(null);
+  const [mo, setMo] = useState({ unit_id: "", move_out_on: "", how: "", notes: "" });
+  const [moMsg, setMoMsg] = useState("");
+  const [emptyMsg, setEmptyMsg] = useState("");
   const load = useCallback(async () => setD(await call("GET")), []);
   useEffect(() => {
     if (user) load();
@@ -169,6 +173,38 @@ export default function AgentVacancies() {
     setJustShowed(undo ? null : v.id);
     load();
   }
+  async function hold(v, off = false) {
+    setBusy(true);
+    const out = await call("POST", { action: "hold", id: v.id, off });
+    setBusy(false);
+    if (out.error) return setMsg(out.error);
+    load();
+  }
+  async function moveOut(e) {
+    e.preventDefault();
+    if (!mo.unit_id) return setMoMsg("Tap the unit.");
+    if (!mo.move_out_on) return setMoMsg("Choose the move-out date.");
+    if (!mo.how) return setMoMsg("Tap how they told you.");
+    setBusy(true);
+    const out = await call("POST", { action: "moveout", ...mo });
+    setBusy(false);
+    if (out.error) return setMoMsg(out.error);
+    setMo({ unit_id: "", move_out_on: "", how: "", notes: "" });
+    setMoMsg("Sent to Rosie. She'll confirm it and update the tenancy.");
+    load();
+  }
+  async function markEmpty(u) {
+    if (!window.confirm(`Mark ${u.place} as empty and ready to show?`)) return;
+    setBusy(true);
+    const out = await call("POST", { action: "empty", unit_id: u.id });
+    setBusy(false);
+    if (out.error) return setEmptyMsg(out.error);
+    const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Toronto" });
+    setF({ ...blank, unit_id: u.id, available_on: today });
+    setEmptyMsg(`${u.place} is marked empty. Fill in the details below to put it up.`);
+    load();
+    setTimeout(() => document.getElementById("vac-new")?.scrollIntoView({ behavior: "smooth" }), 50);
+  }
   async function copy(text, key) {
     try {
       await navigator.clipboard.writeText(text);
@@ -180,6 +216,9 @@ export default function AgentVacancies() {
   }
 
   const free = d.units.filter((u) => !u.hasVacancy);
+  const occupied = d.units.filter((u) => u.tenancy_id);
+  // Units that are (or are about to be) empty and not already marked empty or listed.
+  const emptyable = d.units.filter((u) => !u.hasVacancy && u.unit_status !== "vacant" && (!u.tenancy_id || u.move_out));
   return (
     <div className="stack" style={{ gap: 24 }}>
       <div style={{ display: "grid", gap: 6 }}>
@@ -207,8 +246,13 @@ export default function AgentVacancies() {
                     {v.unit ? `, ${v.unit}` : ""} · ${Number(v.rent).toLocaleString("en-CA")}
                   </b>
                   <span className="small">
-                    {v.applications} application{v.applications === 1 ? "" : "s"} · {v.showings} showing{v.showings === 1 ? "" : "s"} · {v.visibility === "public" ? "on ireppm.ca" : "link only"}
+                    {v.applications} application{v.applications === 1 ? "" : "s"} · {v.showings} showing{v.showings === 1 ? "" : "s"} · {v.on_hold_at ? "on hold" : v.visibility === "public" ? "on ireppm.ca" : "link only"}
                   </span>
+                  {v.on_hold_at ? (
+                    <span className="small" style={{ fontWeight: 600, color: "var(--warn)" }}>
+                      Applicant Pending since {shortDate(String(v.on_hold_at).slice(0, 10))}: off ireppm.ca, no new showing requests.
+                    </span>
+                  ) : null}
                 </div>
                 {edit?.id === v.id ? (
                   <form className="stack" onSubmit={save}>
@@ -260,6 +304,17 @@ export default function AgentVacancies() {
                         Take down
                       </button>
                     </div>
+                    <div className="req-actions" style={{ flexWrap: "wrap" }}>
+                      {v.on_hold_at ? (
+                        <button type="button" className="btn ghost sm" style={{ minHeight: 44 }} onClick={() => hold(v, true)} disabled={busy}>
+                          Back On (Application Fell Through)
+                        </button>
+                      ) : (
+                        <button type="button" className="btn ghost sm" style={{ minHeight: 44 }} onClick={() => hold(v)} disabled={busy}>
+                          Applicant Pending
+                        </button>
+                      )}
+                    </div>
                     <div className="stack" style={{ gap: 6, borderTop: "1px solid var(--line)", paddingTop: 10 }}>
                       <div className="req-actions" style={{ flexWrap: "wrap", alignItems: "center" }}>
                         <button type="button" className="btn primary" style={{ minHeight: 48 }} onClick={() => showed(v)} disabled={busy}>
@@ -290,6 +345,54 @@ export default function AgentVacancies() {
           </ul>
         </section>
       ) : null}
+
+      {emptyable.length ? (
+        <section className="boxed stack" aria-labelledby="vac-empty">
+          <h2 id="vac-empty" className="sec-title">
+            Unit Empty / Ready to Show
+          </h2>
+          <p className="small">Tap a unit once the tenant is out and it&apos;s ready to show. It opens the form below with today&apos;s date filled in.</p>
+          <div style={{ display: "grid", gap: 8, gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))" }}>
+            {emptyable.map((u) => (
+              <button key={u.id} type="button" className="btn ghost sm" style={{ minHeight: 48, textAlign: "left", whiteSpace: "normal" }} onClick={() => markEmpty(u)} disabled={busy}>
+                {u.place}
+                <br />
+                <span className="small">{u.state}</span>
+              </button>
+            ))}
+          </div>
+          {emptyMsg ? <span className="small">{emptyMsg}</span> : null}
+        </section>
+      ) : null}
+
+      <form className="boxed stack" onSubmit={moveOut} aria-labelledby="vac-moveout">
+        <h2 id="vac-moveout" className="sec-title">
+          Tenant Moving Out
+        </h2>
+        <p className="small">A tenant told you they&apos;re leaving? Report it here. Rosie confirms it before anything changes on their tenancy.</p>
+        <TapPick
+          label="Unit"
+          grid
+          options={occupied.map((u) => [u.id, `${u.place} (${u.tenants.join(" & ") || "tenant"})`])}
+          value={mo.unit_id}
+          onChange={(v) => setMo((s) => ({ ...s, unit_id: v }))}
+        />
+        <label className="stack" style={{ gap: 6 }}>
+          <span className="small">Move-out date</span>
+          <input type="date" value={mo.move_out_on} onChange={(e) => setMo((s) => ({ ...s, move_out_on: e.target.value }))} style={{ minHeight: 44 }} />
+        </label>
+        <TapPick label="How they told you" options={HOW} value={mo.how} onChange={(v) => setMo((s) => ({ ...s, how: v }))} />
+        <label className="stack" style={{ gap: 6 }}>
+          <span className="small">Notes (optional)</span>
+          <textarea rows={2} value={mo.notes} onChange={(e) => setMo((s) => ({ ...s, notes: e.target.value }))} />
+        </label>
+        <div className="req-actions">
+          <button type="submit" className="btn primary" disabled={busy}>
+            Send to Rosie
+          </button>
+          {moMsg ? <span className="small">{moMsg}</span> : null}
+        </div>
+      </form>
 
       <form className="boxed stack" onSubmit={start} aria-labelledby="vac-new">
         <h2 id="vac-new" className="sec-title">

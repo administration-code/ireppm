@@ -31,7 +31,7 @@ export default function FrontLobbyReport({ tenancy, balance, lastPaid, lastRepor
     if (tab) tab.opener = null;
     const { error } = await getBrowserClient()
       .from("rent_reports")
-      .insert({ tenancy_id: tenancy.id, period: `${todayISO().slice(0, 7)}-01`, amount_owing: balance, note: "Started from the Rent page" });
+      .insert({ tenancy_id: tenancy.id, period: `${todayISO().slice(0, 7)}-01`, amount_owing: balance, service: "FrontLobby", note: "Started from the Rent page" });
     setBusy(false);
     if (!error) onReported?.(new Date().toISOString());
     setMsg(

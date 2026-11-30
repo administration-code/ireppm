@@ -58,6 +58,16 @@ export async function buildToday(sb) {
     ids.length ? sb.from("notices").select("tenancy_id, served_on, effective_date, status, notes").eq("form", "N4").in("tenancy_id", ids).order("served_on", { ascending: false }) : { data: [] },
     ids.length ? sb.from("signature_requests").select("tenancy_id, status, notice_id").eq("kind", "N4").in("tenancy_id", ids).in("status", ["draft", "sent", "delivered", "completed"]) : { data: [] },
   ]);
+  // FrontLobby reports (credit reporting / collections). Before 0105 there's no kind or status.
+  let { data: fl, error: flErr } = await sb.from("rent_reports").select("tenancy_id, reported_at, kind, status").order("reported_at", { ascending: false });
+  if (flErr) ({ data: fl } = await sb.from("rent_reports").select("tenancy_id, reported_at").order("reported_at", { ascending: false }));
+  const flOf = new Map();
+  for (const r of fl || []) if (!flOf.has(r.tenancy_id)) flOf.set(r.tenancy_id, r);
+  const flText = (id) => {
+    const r = flOf.get(id);
+    if (!r || ["removed", "paid"].includes(r.status)) return "";
+    return `${r.kind === "collections" ? "In collections" : "Reported"} to FrontLobby ${md(String(r.reported_at).slice(0, 10))}${r.status === "payment_plan" ? " (payment plan)" : ""}`;
+  };
   const lastN4 = new Map();
   for (const n of n4s || []) if (!lastN4.has(n.tenancy_id)) lastN4.set(n.tenancy_id, n);
   const n4State = new Map();
@@ -89,6 +99,7 @@ export async function buildToday(sb) {
           `last paid ${b.lastPaid ? md(b.lastPaid) : "never"}`,
           n4Text(b.tenancy_id),
           planOf(b.tenancy),
+          flText(b.tenancy_id),
         ]
           .filter(Boolean)
           .join(" · ")
@@ -96,6 +107,27 @@ export async function buildToday(sb) {
       "Rent page"
     ),
   });
+
+  // 1b. Reported to FrontLobby but now paid up: update FrontLobby, then mark it Paid on the Rent page.
+  const owingIds = new Set(owing.map((b) => b.tenancy_id));
+  const flPaid = [...flOf.values()].filter((r) => (r.status || "reported") !== "paid" && r.status !== "removed" && !owingIds.has(r.tenancy_id));
+  if (flPaid.length) {
+    const { data: flTen } = await sb
+      .from("tenancies")
+      .select("id, unit:units(label, property:properties(address)), tenancy_tenants(full_name, is_primary)")
+      .in("id", flPaid.map((r) => r.tenancy_id));
+    const tOf = new Map((flTen || []).map((t) => [t.id, t]));
+    sections.push({
+      title: `FrontLobby: paid up, update FrontLobby (${flPaid.length})`,
+      lines: cap(
+        flPaid.map((r) => {
+          const t = tOf.get(r.tenancy_id);
+          return `${names(t)}, ${place(t?.unit)}: nothing owing now. ${r.kind === "collections" ? "Collections" : "Late payment"} reported ${md(String(r.reported_at).slice(0, 10))}. Update FrontLobby, then tap Paid on the Rent page.`;
+        }),
+        "Rent page"
+      ),
+    });
+  }
 
   // 2. Documents awaiting signature
   const { data: sigs } = await sb.from("signature_requests").select("title, recipients, sent_at").in("status", ["sent", "delivered"]).order("sent_at");

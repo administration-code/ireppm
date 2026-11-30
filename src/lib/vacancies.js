@@ -46,7 +46,7 @@ export async function vacancyBoard(sb, partnerId) {
   if (!ids.length) return { units: [], vacancies: [] };
   const { data: props } = await sb
     .from("properties")
-    .select("id, address, city, archived, units(id, label, listing_id, tenancies(status, move_out_date, end_date))")
+    .select("id, address, city, archived, units(id, label, listing_id, status, tenancies(id, status, move_out_date, end_date, tenancy_tenants(full_name, is_primary)))")
     .in("id", ids)
     .eq("archived", false)
     .order("address");
@@ -61,17 +61,20 @@ export async function vacancyBoard(sb, partnerId) {
         place: [p.address, u.label].filter(Boolean).join(", "),
         state: !current ? "vacant" : current.status === "notice" ? `moving out ${current.move_out_date || current.end_date || ""}`.trim() : "rented",
         listing_id: u.listing_id,
+        unit_status: u.status || null,
+        tenancy_id: current?.id || null,
+        tenants: current ? [...(current.tenancy_tenants || [])].sort((a, b) => Number(b.is_primary) - Number(a.is_primary)).map((t) => t.full_name) : [],
+        move_out: current?.move_out_date || null,
       });
       if (u.listing_id) listingIds.push(u.listing_id);
     }
   }
   let vacancies = [];
   if (listingIds.length) {
-    const { data: ls } = await sb
-      .from("listings")
-      .select("id, slug, address, unit, city, property_type, beds, baths, rent, available_on, utilities, description, status, visibility, created_at, photos")
-      .in("id", listingIds)
-      .eq("status", "available");
+    const COLS = "id, slug, address, unit, city, property_type, beds, baths, rent, available_on, utilities, description, status, visibility, created_at, photos";
+    let { data: ls, error: lsErr } = await sb.from("listings").select(`${COLS}, on_hold_at, on_hold_note`).in("id", listingIds).eq("status", "available");
+    // Before migration 0105 there's no hold.
+    if (lsErr) ({ data: ls } = await sb.from("listings").select(COLS).in("id", listingIds).eq("status", "available"));
     const live = ls || [];
     const { data: logged } = live.length
       ? await sb.from("vacancy_showings").select("listing_id, shown_on").in("listing_id", live.map((l) => l.id))
@@ -235,4 +238,108 @@ export async function removePhoto(sb, partner, input) {
   const path = i === -1 ? null : decodeURIComponent(url.slice(i + marker.length).split("?")[0]);
   if (!error && path?.startsWith(`vacancies/${v.id}/`)) await sb.storage.from(LISTING_PHOTOS).remove([path]);
   return error ? { error: "Couldn't remove it." } : { ok: true, photos };
+}
+
+// ---------------------------------------------------------------------------
+// "Applicant Pending": holds a listing while an application is reviewed. It comes off ireppm.ca and stops
+// taking showing requests; "Back On" restores it. Staff are told either way.
+export async function holdVacancy(sb, partner, input) {
+  const v = await ownVacancy(sb, partner, String(input?.id || ""));
+  if (!v) return { error: "That vacancy wasn't found." };
+  const on = !input?.off;
+  const note = String(input?.note || "").trim().slice(0, 300);
+  const changes = on
+    ? { on_hold_at: new Date().toISOString(), on_hold_note: note || null, hold_prev_visibility: v.visibility || "public", visibility: "link" }
+    : { on_hold_at: null, on_hold_note: null, visibility: v.hold_prev_visibility || "public", hold_prev_visibility: null };
+  if (!on) {
+    const { data: row } = await sb.from("listings").select("hold_prev_visibility").eq("id", v.id).maybeSingle();
+    changes.visibility = row?.hold_prev_visibility || "public";
+  }
+  const { error } = await sb.from("listings").update(changes).eq("id", v.id);
+  if (error) return { error: /on_hold|hold_prev/.test(error.message || "") ? "This isn't switched on yet. Tell Rosie." : "That didn't save. Try again." };
+  await staffNote({
+    subject: `${on ? "Applicant pending" : "Back on the market"}: ${v.address}${v.unit ? `, ${v.unit}` : ""}`,
+    heading: on ? "Applicant Pending" : "Listing Back On",
+    intro: on
+      ? `${partner.name || "Chuck"} put this vacancy on hold while an application is reviewed. It's off ireppm.ca and not taking showing requests.`
+      : `${partner.name || "Chuck"} put this vacancy back on the market.`,
+    rows: [["Vacancy", `${v.address}${v.unit ? `, ${v.unit}` : ""}`], ...(note ? [["Note", note]] : [])],
+    link: { href: `${SITE.url}/admin/applications`, label: "Open Applications" },
+  });
+  return { ok: true };
+}
+
+// "Tenant Moving Out": Chuck reports it; staff confirm (nothing on the tenancy changes until they do).
+export async function reportMoveOut(sb, partner, input) {
+  const board = await vacancyBoard(sb, partner.id);
+  const unit = board.units.find((u) => u.id === input?.unit_id);
+  if (!unit) return { error: "Choose the unit." };
+  const date = String(input?.move_out_on || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { error: "Enter the move-out date." };
+  const how = String(input?.how || "").slice(0, 40);
+  const notes = String(input?.notes || "").trim().slice(0, 1500);
+  const who = unit.tenants.join(" & ") || "The tenant";
+  const { data: prop } = await sb.from("units").select("property_id").eq("id", unit.id).maybeSingle();
+  const { error } = await sb.from("staff_tasks").insert({
+    kind: "other",
+    title: `Confirm move-out: ${who}, ${unit.place} (${date})`.slice(0, 200),
+    detail: [`${partner.name || "Chuck"} says ${who} ${how ? `told him (${how}) they're` : "is"} moving out on ${date}.`, notes ? `Unit notes: ${notes}` : "", "Check for written notice (N9/N11), then update the tenancy and start the vacancy."].filter(Boolean).join("\n"),
+    status: "open",
+    due_date: date,
+    tenancy_id: unit.tenancy_id,
+    unit_id: unit.id,
+    property_id: prop?.property_id || null,
+    link: `/admin/units/${unit.id}`,
+    source: "staff",
+  });
+  if (error) return { error: "That didn't save. Try again, or tell Rosie." };
+  await staffNote({
+    subject: `Move-out reported: ${who}, ${unit.place} (${date})`,
+    heading: "Tenant Moving Out",
+    intro: `${partner.name || "Chuck"} reported a move-out. It's on Tasks to confirm; nothing has changed on the tenancy yet.`,
+    rows: [["Unit", unit.place], ["Tenant", who], ["Moving out", date], ...(how ? [["How they told him", how]] : []), ...(notes ? [["Unit notes", notes]] : [])],
+    link: { href: `${SITE.url}/admin/units/${unit.id}`, label: "Open the unit" },
+  });
+  return { ok: true };
+}
+
+// "Unit Empty / Ready to Show": marks the unit vacant. If a tenancy is still open on it, staff get a
+// task to close it out (Chuck can't end a tenancy).
+export async function markUnitEmpty(sb, partner, input) {
+  const board = await vacancyBoard(sb, partner.id);
+  const unit = board.units.find((u) => u.id === input?.unit_id);
+  if (!unit) return { error: "Choose the unit." };
+  await sb.from("units").update({ status: "vacant" }).eq("id", unit.id);
+  if (unit.tenancy_id) {
+    const { data: prop } = await sb.from("units").select("property_id").eq("id", unit.id).maybeSingle();
+    await sb.from("staff_tasks").insert({
+      kind: "other",
+      title: `Unit empty: close out ${unit.tenants.join(" & ") || "the tenancy"}, ${unit.place}`.slice(0, 200),
+      detail: `${partner.name || "Chuck"} says ${unit.place} is empty and ready to show, but the tenancy is still open in the portal. End it (move-out date, deposit/last month's rent) when you can.`,
+      status: "open",
+      tenancy_id: unit.tenancy_id,
+      unit_id: unit.id,
+      property_id: prop?.property_id || null,
+      link: `/admin/units/${unit.id}`,
+      source: "staff",
+    });
+    await staffNote({
+      subject: `Unit empty: ${unit.place}`,
+      heading: "Unit Empty and Ready to Show",
+      intro: `${partner.name || "Chuck"} says this unit is empty and ready to show. The tenancy is still open in the portal: it's on Tasks to close out.`,
+      rows: [["Unit", unit.place], ["Tenant on file", unit.tenants.join(" & ") || "—"]],
+      link: { href: `${SITE.url}/admin/units/${unit.id}`, label: "Open the unit" },
+    });
+  }
+  return { ok: true, tenancyOpen: Boolean(unit.tenancy_id) };
+}
+
+async function staffNote({ subject, heading, intro, rows, link }) {
+  const { mailer, mailConfigured } = await import("@/lib/mailer");
+  const { renderEmail, renderText } = await import("@/lib/staff-alerts");
+  const to = (process.env.STAFF_ALERT_EMAIL || "").split(",").map((x) => x.trim()).filter(Boolean);
+  if (!mailConfigured() || !to.length) return;
+  await mailer()
+    .emails.send({ from: "IRep Property Management <alerts@ireppm.ca>", to, subject: subject.slice(0, 150), html: renderEmail({ heading, intro, rows, link }), text: renderText({ heading, rows, link }) })
+    .catch(() => null);
 }

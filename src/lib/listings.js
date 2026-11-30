@@ -31,7 +31,9 @@ export async function getListing(slug) {
   if (!db) {
     return { listing: SAMPLE_LISTINGS.find((l) => l.slug === slug) || null, sample: true };
   }
-  let { data, error } = await db.from("listings").select(`${FIELDS}, visibility`).eq("slug", slug).eq("status", "available").maybeSingle();
+  let { data, error } = await db.from("listings").select(`${FIELDS}, visibility, on_hold_at`).eq("slug", slug).eq("status", "available").maybeSingle();
+  // Before migration 0105 (on_hold_at) or 0085 (visibility): fall back to the plainer query.
+  if (error && /on_hold_at/.test(error.message || "")) ({ data, error } = await db.from("listings").select(`${FIELDS}, visibility`).eq("slug", slug).eq("status", "available").maybeSingle());
   if (error && /visibility/.test(error.message || "")) ({ data, error } = await db.from("listings").select(FIELDS).eq("slug", slug).eq("status", "available").maybeSingle());
   if (error) console.error("Could not load listing:", error.message);
   return { listing: data || null, sample: false };
