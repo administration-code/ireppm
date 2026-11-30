@@ -148,7 +148,15 @@ export default function CreditReports({ arrears = [], balances = [], tenancies =
                 const update = inPortal && r.status !== "paid" && now <= 0;
                 return (
                   <tr key={r.id}>
-                    <td className="addr">{w.name}</td>
+                    <td className="addr">
+                      {w.name}
+                      {r.note && !/^(Started from the Rent page|Reported in FrontLobby directly)$/.test(r.note) ? (
+                        <>
+                          <br />
+                          <span className="small">{r.note}</span>
+                        </>
+                      ) : null}
+                    </td>
                     <td>{w.unitId ? <Link href={`/admin/units/${w.unitId}`}>{w.place}</Link> : w.place || "—"}</td>
                     <td>{label(KINDS, r.kind)}</td>
                     <td>{shortDate(String(r.reported_at).slice(0, 10))}</td>
