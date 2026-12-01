@@ -357,7 +357,11 @@ export default function OwnerStatement({ propertyId, period }) {
                           {cents(state.feePP.amount) >= cents(t.mgmt_fee) + cents(t.mgmt_fee_hst) ? "Fee and HST taken by PayProp" : "Part of the fee taken by PayProp"} on{" "}
                           {shortDate(state.feePP.paid_on)}
                           {state.feePP.reference ? ` · Ref ${state.feePP.reference}` : ""}
-                          <span className="small sub-line">Already taken from the PayProp payout, so not deducted again from e-Transfer payouts.</span>
+                          <span className="small sub-line">
+                            {payouts.some((p) => p.method === "payprop")
+                              ? "Already taken out of the PayProp payout below."
+                              : "Not deducted again from the e-Transfer payout."}
+                          </span>
                         </td>
                         <td className="r num">{money(state.feePP.amount)}</td>
                         <td className="no-print" />
@@ -462,13 +466,13 @@ export default function OwnerStatement({ propertyId, period }) {
                 <th scope="row">Net due to owner</th>
                 <td className="r num">{money(t.net_due)}</td>
               </tr>
-              {cents(t.fee_payprop) > 0 ? (
+              {cents(t.fee_payprop_addback ?? 0) > 0 ? (
                 <tr>
                   <th scope="row">
                     Management fee paid via PayProp
-                    <span className="small sub-line">Already taken from the PayProp payout</span>
+                    <span className="small sub-line">Taken by PayProp, so not deducted from the e-Transfer payout</span>
                   </th>
-                  <td className="r num">{signedMoney(Number(t.fee_payprop))}</td>
+                  <td className="r num">{signedMoney(Number(t.fee_payprop_addback))}</td>
                 </tr>
               ) : null}
               {payouts.map((p) => (
@@ -571,6 +575,7 @@ export default function OwnerStatement({ propertyId, period }) {
             period={period}
             feeTotal={(cents(t.mgmt_fee) + cents(t.mgmt_fee_hst)) / 100}
             record={state.feePP}
+            hasPayPropPayout={payouts.some((p) => p.method === "payprop")}
             ready={state.feePPReady}
             importedFee={state.ppImportFee}
             onSaved={reload}

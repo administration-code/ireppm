@@ -14,7 +14,7 @@ const addDays = (iso, n) => {
 
 // Mark this month's management fee (with HST) as taken by PayProp, in full or in part.
 // The fee stays on the statement; the part PayProp took isn't deducted again from e-Transfer payouts.
-export default function FeePaidPayProp({ propertyId, period, feeTotal, record, ready, importedFee, onSaved }) {
+export default function FeePaidPayProp({ propertyId, period, feeTotal, record, ready, importedFee, hasPayPropPayout = false, onSaved }) {
   const full = cents(feeTotal) / 100;
   const [f, setF] = useState(() =>
     record
@@ -68,9 +68,11 @@ export default function FeePaidPayProp({ propertyId, period, feeTotal, record, r
           {record.reference ? ` · Ref ${record.reference}` : ""}
         </p>
         <p className="small" style={{ margin: 0 }}>
-          {cents(record.amount) >= cents(full)
-            ? "The fee isn't deducted from e-Transfer payouts this month."
-            : `Only the unpaid ${money((cents(full) - cents(record.amount)) / 100)} is deducted from e-Transfer payouts.`}
+          {hasPayPropPayout
+            ? "The PayProp payout recorded below is already the owner's share after this fee, so Still to pay doesn't change."
+            : cents(record.amount) >= cents(full)
+              ? "The fee isn't deducted from e-Transfer payouts this month."
+              : `Only the unpaid ${money((cents(full) - cents(record.amount)) / 100)} is deducted from e-Transfer payouts.`}
         </p>
         <div className="req-actions">
           <button type="button" className="btn ghost sm" onClick={() => setEditing(true)} disabled={busy}>
