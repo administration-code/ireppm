@@ -12,6 +12,7 @@ import StatementItemForm from "./StatementItemForm";
 import PayoutForm from "./PayoutForm";
 import LeasingFeeHelper from "./LeasingFeeHelper";
 import StatementBalances from "./StatementBalances";
+import FeePaidPayProp from "./FeePaidPayProp";
 import { HoldRentForm, OpenHolds } from "./RentHolds";
 import ClearedTag, { useClearing } from "./accounting/ClearedTag";
 import { lockedMessage } from "@/lib/accounting";
@@ -27,6 +28,7 @@ const EMPTY_TOTALS = {
   net_due: 0,
   paid_out: 0,
   to_pay: 0,
+  fee_payprop: 0,
   full_by_7th: false,
 };
 
@@ -68,6 +70,12 @@ async function loadStatement(propertyId, period) {
     sb.rpc("property_fee_breakdown", { p_property_id: propertyId }),
   ]);
 
+  // Management fee taken by PayProp (0107), and what the PayProp import shows for the month.
+  const [feePP, ppImport] = await Promise.all([
+    sb.from("mgmt_fee_payprop").select("*").eq("property_id", propertyId).eq("period", start).maybeSingle(),
+    sb.from("payprop_fees_by_month").select("payprop_fee").eq("property_id", propertyId).eq("period", start).maybeSingle(),
+  ]);
+
   const paymentRows = payments.data || [];
   const tenancyIds = [...new Set(paymentRows.map((p) => p.tenancy_id).filter(Boolean))];
   const names = tenancyIds.length
@@ -94,6 +102,9 @@ async function loadStatement(propertyId, period) {
     newTenancies: (starting.data || []).filter((t) => !billed.has(t.id)),
     rates: rateMap,
     feeParts: breakdown.error ? null : breakdown.data,
+    feePP: feePP.error ? null : feePP.data || null,
+    feePPReady: !feePP.error,
+    ppImportFee: Number(ppImport.data?.payprop_fee || 0),
     error: failed ? "Some of this statement couldn't load. Refresh the page to try again." : "",
   };
 }
@@ -339,6 +350,19 @@ export default function OwnerStatement({ propertyId, period }) {
                       <td className="r num">{signedMoney(-Number(t.mgmt_fee_hst || 0))}</td>
                       <td className="no-print" />
                     </tr>
+                    {state.feePP ? (
+                      <tr>
+                        <td>Paid via PayProp</td>
+                        <td>
+                          {cents(state.feePP.amount) >= cents(t.mgmt_fee) + cents(t.mgmt_fee_hst) ? "Fee and HST taken by PayProp" : "Part of the fee taken by PayProp"} on{" "}
+                          {shortDate(state.feePP.paid_on)}
+                          {state.feePP.reference ? ` · Ref ${state.feePP.reference}` : ""}
+                          <span className="small sub-line">Already taken from the PayProp payout, so not deducted again from e-Transfer payouts.</span>
+                        </td>
+                        <td className="r num">{money(state.feePP.amount)}</td>
+                        <td className="no-print" />
+                      </tr>
+                    ) : null}
                   </>
                 )}
                 {workOrders.map((w) => (
@@ -438,6 +462,15 @@ export default function OwnerStatement({ propertyId, period }) {
                 <th scope="row">Net due to owner</th>
                 <td className="r num">{money(t.net_due)}</td>
               </tr>
+              {cents(t.fee_payprop) > 0 ? (
+                <tr>
+                  <th scope="row">
+                    Management fee paid via PayProp
+                    <span className="small sub-line">Already taken from the PayProp payout</span>
+                  </th>
+                  <td className="r num">{signedMoney(Number(t.fee_payprop))}</td>
+                </tr>
+              ) : null}
               {payouts.map((p) => (
                 <tr key={p.id} className={editingPayout?.id === p.id ? "editing-row" : undefined}>
                   <th scope="row">
@@ -526,6 +559,24 @@ export default function OwnerStatement({ propertyId, period }) {
           />
         )}
       </section>
+
+      {!property.fee_billed_separately ? (
+        <section className="boxed stack no-print" aria-labelledby="sec-fee-pp">
+          <h2 id="sec-fee-pp" className="sec-title">
+            Management Fee Paid via PayProp
+          </h2>
+          <FeePaidPayProp
+            key={`${state.feePP?.id || "none"}-${state.feePP?.amount || 0}`}
+            propertyId={property.id}
+            period={period}
+            feeTotal={(cents(t.mgmt_fee) + cents(t.mgmt_fee_hst)) / 100}
+            record={state.feePP}
+            ready={state.feePPReady}
+            importedFee={state.ppImportFee}
+            onSaved={reload}
+          />
+        </section>
+      ) : null}
 
       <section className="boxed stack no-print" aria-labelledby="sec-payout">
         <h2 id="sec-payout" className="sec-title">

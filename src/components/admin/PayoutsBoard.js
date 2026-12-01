@@ -23,7 +23,11 @@ async function loadPayouts(month) {
   const byId = new Map((properties.data || []).map((p) => [p.id, p]));
   const ppBy = new Map((ppFees.data || []).map((f) => [f.property_id, Number(f.payprop_fee) || 0]));
   const rows = (totals.data || [])
-    .map((t) => ({ ...t, property: byId.get(t.property_id), payprop_fee: ppBy.get(t.property_id) || 0 }))
+    .map((t) => {
+      // Marked on the statement as paid via PayProp (0107) wins; otherwise what the PayProp import shows.
+      const marked = Number(t.fee_payprop || 0);
+      return { ...t, property: byId.get(t.property_id), payprop_marked: marked > 0, payprop_fee: marked > 0 ? marked : ppBy.get(t.property_id) || 0 };
+    })
     .sort((a, b) => String(a.property?.address).localeCompare(String(b.property?.address)));
   const failed = gen.error || totals.error || properties.error;
   return { rows, error: failed ? "Some figures couldn't load. Refresh the page to try again." : "" };
@@ -51,7 +55,9 @@ function payPropNote(row) {
     return { bad: true, text: `PayProp took ${money(pp)}, more than this month's fee (${money(fee)}). An older fee may have been collected again: check PayProp and refund the landlord the difference.` };
   if (cents(row.to_pay) > 0 && Math.abs(cents(row.to_pay) - cents(pp)) <= 1 && cents(row.paid_out) > 0)
     return { bad: true, text: `PayProp took the ${money(pp)} fee and an e-Transfer payout seems to have taken it too. The ${money(pp)} left to pay is that fee going back to the landlord.` };
-  return { bad: false, text: `${money(pp)} of the fee was taken by PayProp. Don't take it again from an e-Transfer payout; "Left to pay" already accounts for it.` };
+  if (!row.payprop_marked)
+    return { bad: true, text: `The PayProp import shows ${money(pp)} of the fee taken, but it isn't marked on the statement yet. Open the statement and mark it Paid via PayProp so it isn't deducted again from the e-Transfer payout.` };
+  return { bad: false, text: `${money(pp)} of the fee was paid via PayProp. It isn't deducted again from the e-Transfer payout; "Left to pay" already accounts for it.` };
 }
 
 function FeeCell({ row }) {
@@ -62,7 +68,8 @@ function FeeCell({ row }) {
       {signedMoney(-addMoney(row.mgmt_fee, row.mgmt_fee_hst))}
       {note ? (
         <span className={`small${note.bad ? " is-late" : ""}`} style={{ display: "block", whiteSpace: "normal", maxWidth: 260 }} title={note.text}>
-          {note.bad ? "⚠ " : ""}PayProp took {money(row.payprop_fee)}
+          {note.bad ? "⚠ " : ""}
+          {row.payprop_marked ? "Paid via PayProp" : "PayProp import"}: {money(row.payprop_fee)}
         </span>
       ) : null}
     </span>
