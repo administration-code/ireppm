@@ -29,7 +29,8 @@ async function loadBalances(propertyId, period) {
   const ids = live.map((t) => t.id);
   if (!ids.length) return { rows: [], asOf, current: today <= end };
   const [{ data: charges }, { data: pays }, { data: n4s }] = await Promise.all([
-    sb.from("rent_charges").select("tenancy_id, period, amount").in("tenancy_id", ids).lte("period", start),
+    // Rent due on the 1st isn't arrears until the 2nd: only charges due before the as-of date.
+    sb.from("rent_charges").select("tenancy_id, period, amount").in("tenancy_id", ids).lte("period", start).lt("period", asOf),
     sb.from("payments").select("tenancy_id, amount, received_on, period").in("tenancy_id", ids).eq("status", "matched").eq("kind", "rent").lte("received_on", asOf),
     sb.from("notices").select("tenancy_id, served_on, status").eq("form", "N4").in("tenancy_id", ids).order("served_on", { ascending: false }),
   ]);

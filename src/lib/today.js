@@ -37,7 +37,10 @@ export async function buildToday(sb) {
   const period = `${today.slice(0, 7)}-01`;
   const [{ data: bals }, { data: month }] = await Promise.all([
     sb.from("tenancy_balances").select("tenancy_id, balance, last_paid_on").gt("balance", 0.005),
-    sb.from("rent_collection").select("tenancy_id, outstanding, last_paid_on").eq("period", period).gt("outstanding", 0.005),
+    // Rent due on the 1st isn't arrears until the 2nd.
+    period < today
+      ? sb.from("rent_collection").select("tenancy_id, outstanding, last_paid_on").eq("period", period).gt("outstanding", 0.005)
+      : { data: [] },
   ]);
   const balOf = new Map((bals || []).map((b) => [b.tenancy_id, b]));
   const monthOf = new Map((month || []).map((m) => [m.tenancy_id, m]));
