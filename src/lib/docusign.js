@@ -215,6 +215,39 @@ export async function removeEmptyRecipients(id) {
   return body;
 }
 
+// A template role that comes with a preset recipient (e.g. Chuck's old Gmail on "Delivery By") gets a
+// second, field-less recipient when we fill the role with a different email. Keep the template's
+// recipient (it has the fields), give it the right name/email (and embedded-signing id), delete the
+// extra, and put our field values on the kept recipient. Draft (created) envelopes only.
+export async function mergeRoleRecipient(id, roleName, { name, email, clientUserId } = {}, tabs = {}) {
+  const data = await getRecipients(id, true);
+  const same = (data?.signers || []).filter((r) => r.roleName === roleName);
+  if (!same.length) return null;
+  const count = (r) => Object.values(r.tabs || {}).reduce((n, list) => n + (Array.isArray(list) ? list.length : 0), 0);
+  const keep = same.slice().sort((a, b) => count(b) - count(a))[0];
+  const extras = same.filter((r) => r.recipientId !== keep.recipientId);
+  const embed = clientUserId || keep.clientUserId || extras.find((r) => r.clientUserId)?.clientUserId;
+  if (extras.length) await ds(`/envelopes/${id}/recipients`, { method: "DELETE", body: { signers: extras.map((r) => ({ recipientId: r.recipientId })) } });
+  const update = { recipientId: keep.recipientId };
+  if (name && keep.name !== name) update.name = name;
+  if (email && String(keep.email).toLowerCase() !== String(email).toLowerCase()) update.email = email;
+  if (embed && keep.clientUserId !== embed) update.clientUserId = embed;
+  if (Object.keys(update).length > 1) await ds(`/envelopes/${id}/recipients`, { method: "PUT", body: { signers: [update] } });
+  // Field values meant for the role (they landed on the deleted extra, if there was one).
+  if (extras.length) {
+    const byLabel = (list) => Object.fromEntries((list || []).map((t) => [t.tabLabel, t]));
+    const text = byLabel(tabs.textTabs);
+    const checks = byLabel(tabs.checkboxTabs);
+    const textTabs = (keep.tabs?.textTabs || []).filter((t) => text[t.tabLabel]).map((t) => ({ tabId: t.tabId, value: text[t.tabLabel].value, ...(text[t.tabLabel].locked ? { locked: text[t.tabLabel].locked } : {}) }));
+    const checkboxTabs = (keep.tabs?.checkboxTabs || []).filter((t) => checks[t.tabLabel]).map((t) => ({ tabId: t.tabId, selected: "true", ...(checks[t.tabLabel].locked ? { locked: checks[t.tabLabel].locked } : {}) }));
+    const body = {};
+    if (textTabs.length) body.textTabs = textTabs;
+    if (checkboxTabs.length) body.checkboxTabs = checkboxTabs;
+    if (Object.keys(body).length) await ds(`/envelopes/${id}/recipients/${keep.recipientId}/tabs`, { method: "PUT", body });
+  }
+  return keep.recipientId;
+}
+
 // Adds fields to a draft envelope, by role: { "Role Name": { initialHereTabs: [...], ... } }.
 // Tabs whose label is already on that recipient are skipped, so running it twice adds nothing.
 // With `replace` (a regex of tab labels), matching tabs are removed first and added fresh.

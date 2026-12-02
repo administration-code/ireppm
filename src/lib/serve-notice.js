@@ -1,6 +1,6 @@
 import "server-only";
 import { buildCertificate, CERT_METHODS, dmy } from "@/lib/docusign-templates";
-import { createEnvelope, ds, getRecipients, lockRoleTabs, removeEmptyRecipients, resolveTemplates, sendDraftEnvelope } from "@/lib/docusign";
+import { createEnvelope, ds, getRecipients, lockRoleTabs, mergeRoleRecipient, removeEmptyRecipients, resolveTemplates, sendDraftEnvelope } from "@/lib/docusign";
 import { alertStaff, SIGNED_BUCKET } from "@/lib/signatures-server";
 import { DEFAULT_DELIVERER } from "@/lib/lease-defaults";
 import { SITE } from "@/lib/site";
@@ -318,6 +318,8 @@ export async function markDelivered(sb, partner, input) {
       certId = row.id;
       const env = await createEnvelope({ ...built.definition, emailSubject: `Please sign: ${title}`.slice(0, 100), status: "created" });
       await removeEmptyRecipients(env.envelopeId);
+      const role = built.definition.templateRoles[0];
+      await mergeRoleRecipient(env.envelopeId, "Delivery By", { name: role.name, email: role.email, clientUserId: role.clientUserId }, role.tabs);
       await lockRoleTabs(env.envelopeId, /^Delivery By$/).catch(() => 0);
       await sendDraftEnvelope(env.envelopeId);
       await sb.from("signature_requests").update({ envelope_id: env.envelopeId, status: "sent", sent_at: now, status_changed_at: now, error: null }).eq("id", row.id);
@@ -458,6 +460,8 @@ export async function emailServe(sb, requestId, server) {
     if (error) throw new Error(error.message);
     const env = await createEnvelope({ ...built.definition, emailSubject: `Please sign: ${title}`.slice(0, 100), status: "created" });
     await removeEmptyRecipients(env.envelopeId);
+    const role = built.definition.templateRoles[0];
+    await mergeRoleRecipient(env.envelopeId, "Delivery By", { name: role.name, email: role.email, clientUserId: role.clientUserId }, role.tabs);
     await lockRoleTabs(env.envelopeId, /^Delivery By$/).catch(() => 0);
     await sendDraftEnvelope(env.envelopeId);
     const now = new Date().toISOString();
