@@ -380,19 +380,26 @@ export async function buildToday(sb) {
     ? await sb.from("signature_requests").select("related_request_id").eq("kind", "certificate_of_service").in("status", ["sent", "delivered", "completed"]).in("related_request_id", unserved.map((r) => r.id))
     : { data: [] };
   const certDone = new Set((certFor || []).map((c) => c.related_request_id));
-  const openNotices = (unserved || []).filter((r) => !certDone.has(r.id));
+  const { noServiceNeeded } = await import("@/lib/serve-notice");
+  const closedNotices = await noServiceNeeded(sb, (unserved || []).map((r) => r.id)).catch(() => new Set());
+  const openNotices = (unserved || []).filter((r) => !certDone.has(r.id) && !closedNotices.has(r.id));
   const byEmail = await Promise.all(openNotices.map((r) => emailEligibility(sb, r.tenancy_id).then((e) => e.ok)));
+  const notDelivered = openNotices.filter((r, i) => !byEmail[i]);
   const serveLines = [
-    ...openNotices.filter((r, i) => !byEmail[i]).map((r) => `Not delivered yet: ${r.title} (signed ${md(r.completed_at)})`),
+    ...notDelivered.map((r) => `Not delivered yet: ${r.title} (signed ${md(r.completed_at)})`),
     ...(unsignedCerts || []).map((r) => `${/chuck/i.test(r.recipients?.[0]?.email || "") ? "Chuck" : r.recipients?.[0]?.name || "Staff"} hasn't signed: ${r.title} (sent ${md(r.sent_at)})`),
   ];
   const emailReady = openNotices.filter((r, i) => byEmail[i]);
+  // "Not needed" buttons on the Today page (by line number; text and email copies ignore them).
+  const notNeeded = (rows) => Object.fromEntries(rows.slice(0, MAX).map((r, i) => [i, { type: "notice_not_needed", id: r.id }]));
   if (emailReady.length)
     sections.push({
       title: `Notices to serve by email (${emailReady.length})`,
       lines: cap(emailReady.map((r) => `${r.title}: open it and click Email It to the Tenants (signed ${md(r.completed_at)})`), "Signatures"),
+      actions: notNeeded(emailReady),
     });
-  if (serveLines.length) sections.push({ title: `Notices waiting on a signature or delivery (${serveLines.length})`, lines: cap(serveLines, "Signatures") });
+  if (serveLines.length)
+    sections.push({ title: `Notices waiting on a signature or delivery (${serveLines.length})`, lines: cap(serveLines, "Signatures"), actions: notNeeded(notDelivered) });
 
   // 10. Sensitive documents saved but the original still in an email or chat
   const { data: originals } = await sb.from("sensitive_documents").select("label, received_via, uploaded_at").is("original_deleted_at", null).order("uploaded_at");

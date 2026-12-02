@@ -9,3 +9,8 @@ alter table public.maintenance_requests add column if not exists entry_notice_co
 alter table public.maintenance_requests drop constraint if exists maintenance_requests_entry_notice_method_check;
 alter table public.maintenance_requests add constraint maintenance_requests_entry_notice_method_check
   check (entry_notice_method is null or entry_notice_method in ('email', 'posted', 'email_and_posted'));
+
+-- Also in 0112: a signed N1/N4/N5 that no longer needs to be served (cleared by staff with "Not needed").
+-- Notices whose record is Resolved, Withdrawn or Void drop off the lists automatically; this is for the rest.
+alter table public.signature_requests add column if not exists service_not_needed_at timestamptz;
+alter table public.signature_requests add column if not exists service_not_needed_by uuid references public.profiles (id) on delete set null;

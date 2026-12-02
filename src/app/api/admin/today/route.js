@@ -23,3 +23,16 @@ export async function GET(request) {
     return NextResponse.json({ error: "We couldn't build today's list." }, { status: 500 });
   }
 }
+
+// Staff actions from the Today page.
+//   POST { action: "notice_not_needed", id }  → a signed notice that doesn't need serving any more
+export async function POST(request) {
+  const sb = getSupabaseAdmin();
+  const staff = await staffFromRequest(sb, request);
+  if (!staff) return NextResponse.json({ error: "Staff sign-in required." }, { status: 401 });
+  const input = await request.json().catch(() => ({}));
+  if (input.action !== "notice_not_needed") return NextResponse.json({ error: "Unknown action." }, { status: 400 });
+  const { markServiceNotNeeded } = await import("@/lib/serve-notice");
+  const out = await markServiceNotNeeded(sb, staff, String(input.id || ""));
+  return NextResponse.json(out, { status: out.error ? 400 : 200 });
+}

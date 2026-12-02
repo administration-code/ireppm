@@ -57,6 +57,33 @@ export function earliestDate(form, servedOn, method) {
 }
 
 // Notices to serve (signed, not yet served) and certificates waiting for Chuck's signature.
+// Signed notices that no longer need serving: their notice record is Resolved/Withdrawn/Void, or staff
+// cleared them with "Not needed" (0112). Returns a Set of signature_request ids.
+export const CLOSED_NOTICE = ["resolved", "withdrawn", "void"];
+export async function noServiceNeeded(sb, ids) {
+  const list = [...new Set((ids || []).filter(Boolean))];
+  if (!list.length) return new Set();
+  const [{ data: recs }, { data: cleared, error }] = await Promise.all([
+    sb.from("notices").select("signature_request_id, status").in("signature_request_id", list),
+    sb.from("signature_requests").select("id").in("id", list).not("service_not_needed_at", "is", null),
+  ]);
+  const out = new Set(error ? [] : (cleared || []).map((r) => r.id));
+  for (const r of recs || []) if (CLOSED_NOTICE.includes(r.status)) out.add(r.signature_request_id);
+  return out;
+}
+
+export async function markServiceNotNeeded(sb, staff, id) {
+  const { data, error } = await sb
+    .from("signature_requests")
+    .update({ service_not_needed_at: new Date().toISOString(), service_not_needed_by: staff?.id || null })
+    .eq("id", id)
+    .in("kind", FORMS)
+    .select("id");
+  if (error) return { error: /service_not_needed/.test(error.message || "") ? "Run migration 0112 first." : "That didn't save. Try again." };
+  if (!data?.length) return { error: "That notice wasn't found." };
+  return { ok: true };
+}
+
 export async function serveBoard(sb) {
   const since = new Date(Date.now() - 120 * 86400000).toISOString();
   let { data: notices } = await sb
@@ -74,6 +101,8 @@ export async function serveBoard(sb) {
     : { data: [] };
   const done = new Set((handled || []).filter((h) => h.status === "completed" || h.terms?.served_on).map((h) => h.related_request_id));
   notices = (notices || []).filter((n) => !done.has(n.id));
+  const closed = await noServiceNeeded(sb, notices.map((n) => n.id));
+  notices = notices.filter((n) => !closed.has(n.id));
   // An N4 whose arrears have been paid isn't served.
   const tenIds = [...new Set(notices.filter((n) => n.kind === "N4").map((n) => n.tenancy_id).filter(Boolean))];
   const { data: bals } = tenIds.length ? await sb.from("tenancy_balances").select("tenancy_id, balance").in("tenancy_id", tenIds) : { data: [] };
