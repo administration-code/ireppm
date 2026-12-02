@@ -85,7 +85,12 @@ async function loadStatement(propertyId, period) {
   for (const t of names.data || []) (tenantsByTenancy[t.tenancy_id] ||= []).push(t);
 
   const itemRows = items.data || [];
-  const billed = new Set(itemRows.filter((i) => i.kind === "leasing_fee" && i.tenancy_id).map((i) => i.tenancy_id));
+  // A leasing fee may sit on another month (e.g. moved past a month that was already paid out).
+  const startIds = (starting.data || []).map((t) => t.id);
+  const { data: feeAny } = startIds.length
+    ? await sb.from("statement_items").select("tenancy_id").eq("kind", "leasing_fee").in("tenancy_id", startIds)
+    : { data: [] };
+  const billed = new Set([...itemRows, ...(feeAny || [])].filter((i) => (i.kind || "leasing_fee") === "leasing_fee" && i.tenancy_id).map((i) => i.tenancy_id));
   const rateMap = Object.fromEntries((rates.data || []).map((r) => [r.key, Number(r.amount)]));
 
   const failed = [property, totals, payments, workOrders, items, payouts, starting, rates].some((r) => r.error);
@@ -516,6 +521,12 @@ export default function OwnerStatement({ propertyId, period }) {
         <h2 id="sec-add-item" className="sec-title">
           {editingItem ? "Edit item" : "Add a statement item"}
         </h2>
+        {payouts.length && !editingItem ? (
+          <p className="small" style={{ margin: 0 }}>
+            {monthLabel(`${period}-01`)} is already paid out. Leasing fees added now go on {monthLabel(nextPeriodStart(period))}&apos;s statement, and work
+            orders completed after the payout come off next month&apos;s payout too.
+          </p>
+        ) : null}
         <StatementItemForm
           key={editingItem?.id || "new"}
           propertyId={property.id}
@@ -554,6 +565,12 @@ export default function OwnerStatement({ propertyId, period }) {
             Set the leasing_standard, leasing_mls and hst rates on the rates page before adding leasing fees.
           </div>
         ) : (
+          <>
+          {payouts.length ? (
+            <p className="small" style={{ margin: 0 }}>
+              {monthLabel(`${period}-01`)} is already paid out, so leasing fees added here go on {monthLabel(nextPeriodStart(period))}&apos;s statement.
+            </p>
+          ) : null}
           <LeasingFeeHelper
             propertyId={property.id}
             period={period}
@@ -561,6 +578,7 @@ export default function OwnerStatement({ propertyId, period }) {
             rates={rates}
             onSaved={reload}
           />
+          </>
         )}
       </section>
 
