@@ -384,7 +384,21 @@ export default function MaintenanceEditor({ id }) {
             8 a.m. and 8 p.m. (RTA s. 27).
           </p>
           {request.entry_notice_served_at ? (
-            <p className="small">Notice served {prettyDateTime(request.entry_notice_served_at)}.</p>
+            <p className="small">
+              Notice served {prettyDateTime(request.entry_notice_served_at)}
+              {request.entry_notice_method === "email"
+                ? ` by email${request.entry_notice_to?.length ? ` to ${request.entry_notice_to.join(", ")}` : ""}`
+                : request.entry_notice_method === "posted"
+                  ? " (printed notice posted at the unit)"
+                  : request.entry_notice_method === "email_and_posted"
+                    ? ` by email${request.entry_notice_to?.length ? ` to ${request.entry_notice_to.join(", ")}` : ""} and a printed notice posted`
+                    : ""}
+              {request.entry_window_end ? `, for ${prettyDateTime(request.scheduled_for)} to ${new Date(request.entry_window_end).toLocaleTimeString("en-CA", { timeZone: "America/Toronto", hour: "numeric", minute: "2-digit" })}` : ""}.
+            </p>
+          ) : request.entry_notice_to?.length ? (
+            <p className="small">
+              Emailed to {request.entry_notice_to.join(", ")}. Waiting for Chuck to post a printed notice for the tenant(s) with no email.
+            </p>
           ) : (
             <button type="button" className="btn ghost sm" onClick={markNoticeServed} disabled={saving}>
               Mark Notice Served

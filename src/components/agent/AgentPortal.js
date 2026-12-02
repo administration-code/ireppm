@@ -11,6 +11,7 @@ import { SITE } from "@/lib/site";
 import { GettingStarted } from "@/components/tenant/TenantCards";
 import AgentMaintenanceForm from "./AgentMaintenanceForm";
 import AgentJobDone from "./AgentJobDone";
+import AgentEntryNotice from "./AgentEntryNotice";
 import PushToggle from "@/components/PushToggle";
 
 const longDay = (iso) =>
@@ -30,6 +31,8 @@ export default function AgentPortal() {
   const [estimates, setEstimates] = useState({});
   const [inspDue, setInspDue] = useState(0);
   const [tasks, setTasks] = useState(0);
+  const [entry, setEntry] = useState({});
+  const [entryKey, setEntryKey] = useState(0);
   useEffect(() => {
     if (!user) return;
     (async () => {
@@ -92,6 +95,18 @@ export default function AgentPortal() {
       alive = false;
     };
   }, [user]);
+
+  // 24-hour entry notices for his open jobs.
+  const jobIds = (state.data?.jobs || []).map((j) => j.id).join(",");
+  useEffect(() => {
+    if (!user || !jobIds) return;
+    (async () => {
+      const { data } = await getBrowserClient().auth.getSession();
+      const res = await fetch(`/api/agent/maintenance/entry?ids=${jobIds}`, { headers: { Authorization: `Bearer ${data?.session?.access_token || ""}` } }).catch(() => null);
+      const out = res ? await res.json().catch(() => null) : null;
+      if (out?.status) setEntry(out.status);
+    })();
+  }, [user, jobIds, entryKey]);
 
   if (!ready) return <p className="small">Loading…</p>;
   if (!user) {
@@ -228,7 +243,7 @@ export default function AgentPortal() {
                     ? "Outside or shared areas, no need to enter a unit."
                     : j.permission_to_enter
                       ? "May enter if no one is home."
-                      : "Arrange a time with the tenant first."}
+                      : "Give the tenants 24-hour notice before you go in."}
                   {j.access_notes ? ` ${j.access_notes}` : ""}
                 </span>
                 {bookings[j.id] && !doneJobs.includes(j.id) ? (
@@ -243,6 +258,7 @@ export default function AgentPortal() {
                     </a>
                   </div>
                 ) : null}
+                <AgentEntryNotice job={j} status={entry._off ? { _off: true } : entry[j.id]} onChanged={() => setEntryKey((k) => k + 1)} />
                 <AgentJobDone
                   job={j}
                   userId={user.id}

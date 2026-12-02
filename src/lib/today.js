@@ -151,6 +151,36 @@ export async function buildToday(sb) {
     ),
   });
 
+  // 2b. Maintenance visits in the next 3 days that need a 24-hour entry notice, and whether it's been given.
+  {
+    const in3 = addDays(today, 3);
+    let { data: visits, error: vErr } = await sb
+      .from("maintenance_requests")
+      .select("title, scheduled_for, entry_window_end, entry_notice_served_at, entry_notice_to, urgency, permission_to_enter, status, unit:units(label, property:properties(address))")
+      .gte("scheduled_for", `${today}T00:00:00-05:00`)
+      .lt("scheduled_for", `${in3}T00:00:00-05:00`)
+      .not("status", "in", "(completed,cancelled)")
+      .order("scheduled_for");
+    if (vErr) visits = [];
+    const lines = (visits || [])
+      .filter((v) => v.unit?.label !== "Whole property")
+      .map((v) => {
+        const at = new Date(v.scheduled_for).toLocaleString("en-CA", { timeZone: "America/Toronto", weekday: "short", hour: "numeric", minute: "2-digit" });
+        const notice =
+          v.urgency === "emergency"
+            ? "emergency"
+            : v.entry_notice_served_at
+              ? "notice given"
+              : v.permission_to_enter
+                ? "tenant said OK to enter"
+                : v.entry_notice_to?.length
+                  ? "emailed, printed notice still to post"
+                  : "NO NOTICE YET";
+        return `${at}: ${v.title}, ${place(v.unit)} (${notice})`;
+      });
+    if (lines.length) sections.push({ title: `Maintenance visits, next 3 days (${lines.length})`, lines: cap(lines, "Maintenance") });
+  }
+
   // 3. Onboarding open
   const { data: onb } = await sb.from("lease_onboarding").select("details, needs_payprop, payprop_added, payprop_letter_sent, tenancy_id, kind").eq("status", "open");
   sections.push({
