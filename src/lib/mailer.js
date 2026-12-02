@@ -17,6 +17,26 @@ export function mailer() {
 }
 
 async function send(msg) {
+  // Archived landlords and tenants of archived properties get no portal email (0114).
+  try {
+    const { getSupabaseAdmin } = await import("@/lib/supabase-admin");
+    const { archivedEmails } = await import("@/lib/archive");
+    const blocked = await archivedEmails(getSupabaseAdmin());
+    if (blocked.size) {
+      const keep = (v) => list(v).filter((a) => !blocked.has(bare(a).toLowerCase()));
+      const removed = [...list(msg.to), ...list(msg.cc), ...list(msg.bcc)].filter((a) => blocked.has(bare(a).toLowerCase()));
+      if (removed.length) {
+        msg = { ...msg, to: keep(msg.to), cc: keep(msg.cc), bcc: keep(msg.bcc) };
+        if (!msg.to.length && !msg.cc.length && !msg.bcc.length) {
+          console.log(`[mailer] not sent (archived): ${removed.map(bare).join(", ")}`);
+          return { data: { ok: true, skipped: "archived" }, error: null, provider: "none" };
+        }
+        if (!msg.to.length) msg.to = msg.cc.length ? [msg.cc.shift()] : [msg.bcc.shift()];
+      }
+    }
+  } catch {
+    // Never block mail because the archive check failed.
+  }
   const result = await deliver(msg);
   await logSend(msg, result);
   return result;

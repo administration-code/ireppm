@@ -5,6 +5,7 @@ import Link from "next/link";
 import { getBrowserClient } from "@/lib/supabase";
 import { OWNER_FIELDS, propertyTitle } from "@/lib/admin-properties";
 import OwnerForm from "./OwnerForm";
+import ArchiveControl from "./ArchiveControl";
 
 export default function OwnerEditor({ id }) {
   const [state, setState] = useState({ loading: true, owner: null, error: "" });
@@ -57,6 +58,8 @@ export default function OwnerEditor({ id }) {
           )}
         </p>
       </div>
+
+      <ArchiveControl kind="owner" id={owner.id} name={owner.name} />
 
       <OwnerForm owner={owner} onSaved={(o) => setState((s) => ({ ...s, owner: { ...s.owner, ...o } }))} />
 

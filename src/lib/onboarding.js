@@ -43,18 +43,40 @@ export async function openOnboarding(sb, requestId) {
     const { data: existing } = await sb.from("lease_onboarding").select("id").eq("signature_request_id", row.id).maybeSingle();
     if (existing) return { opened: false, already: true };
 
+    const TEN_COLS =
+      "id, status, start_date, end_date, rent, last_month_deposit, collects_rent, unit_id, unit:units(id, label, management_type, property:properties(id, address, city)), tenancy_tenants(full_name, email, is_primary, created_at)";
     let t = null;
     if (row.tenancy_id) {
-      const { data } = await sb
-        .from("tenancies")
-        .select(
-          "id, status, start_date, end_date, rent, last_month_deposit, collects_rent, unit:units(id, label, management_type, property:properties(id, address, city)), tenancy_tenants(full_name, email, is_primary, created_at)"
-        )
-        .eq("id", row.tenancy_id)
-        .maybeSingle();
+      const { data } = await sb.from("tenancies").select(TEN_COLS).eq("id", row.tenancy_id).maybeSingle();
       t = data;
     }
-    let unit = t?.unit || null;
+    // A lease for the NEXT tenant can end up linked to the unit's current (outgoing) tenancy. The card
+    // must follow the signed lease: use the unit's tenancy that starts on the lease's start date, and
+    // relink the document to it. A renewal or tenant change on the same tenancy keeps that tenancy, but
+    // the card still shows the lease's own tenants, rent and term.
+    const leaseStart = row.terms?.start_date || null;
+    let fromLease = false;
+    let keepUnit = null;
+    if (!amendment && leaseStart && t && t.start_date !== leaseStart) {
+      const { data: next } = await sb
+        .from("tenancies")
+        .select(TEN_COLS)
+        .eq("unit_id", t.unit_id || t.unit?.id)
+        .eq("start_date", leaseStart)
+        .in("status", ["upcoming", "active", "notice"])
+        .limit(1);
+      if (next?.[0]) {
+        t = next[0];
+        await sb.from("signature_requests").update({ tenancy_id: t.id }).eq("id", row.id);
+      } else {
+        const leaseNames = new Set((row.terms?.tenants || []).map((p) => String(p.full_name || "").trim().toLowerCase()).filter(Boolean));
+        const overlap = (t.tenancy_tenants || []).some((p) => leaseNames.has(String(p.full_name || "").trim().toLowerCase()));
+        keepUnit = t.unit || null;
+        if (!overlap || ["ended"].includes(t.status)) t = null; // a different tenant: needs a new tenancy
+        fromLease = true;
+      }
+    }
+    let unit = t?.unit || keepUnit || null;
     if (!unit && (row.terms?.unit_id || row.unit_id)) {
       const { data } = await sb
         .from("units")
@@ -64,12 +86,13 @@ export async function openOnboarding(sb, requestId) {
       unit = data;
     }
     const terms = row.terms || {};
-    const tenants = (t?.tenancy_tenants?.length ? t.tenancy_tenants : terms.tenants || [])
+    const tenants = (!fromLease && t?.tenancy_tenants?.length ? t.tenancy_tenants : terms.tenants?.length ? terms.tenants : t?.tenancy_tenants || [])
       .slice()
       .sort((a, b) => Number(Boolean(b.is_primary)) - Number(Boolean(a.is_primary)))
       .map((p) => ({ full_name: p.full_name || "", email: p.email || "" }));
-    const rent = t?.rent ?? terms.rent ?? null;
-    const start = t?.start_date ?? terms.start_date ?? null;
+    const pick = (tv, lv) => (fromLease ? (lv ?? tv) : (tv ?? lv)) ?? null;
+    const rent = pick(t?.rent, terms.rent);
+    const start = pick(t?.start_date, terms.start_date);
     const details = {
       title: row.title,
       address: unit?.property?.address || "",
@@ -78,8 +101,8 @@ export async function openOnboarding(sb, requestId) {
       tenants,
       rent,
       start_date: start,
-      end_date: t?.end_date ?? terms.end_date ?? null,
-      lmr: t?.last_month_deposit ?? terms.last_month_deposit ?? null,
+      end_date: pick(t?.end_date, terms.end_date),
+      lmr: pick(t?.last_month_deposit, terms.last_month_deposit),
       prorated_first_month: proratedFirstMonth(rent, start),
     };
     const leasingOnly = (unit && unit.management_type !== "managed") || t?.collects_rent === false;

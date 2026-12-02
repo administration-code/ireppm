@@ -22,11 +22,13 @@ export default function OwnersTable() {
       .from("owners")
       .select(`${OWNER_FIELDS}, properties(id, address, city, archived)`)
       .order("name")
-      .then(({ data, error }) => {
+      .then(async ({ data, error }) => {
         if (!alive) return;
+        const { data: arch } = await getBrowserClient().from("owners").select("id, archived_at").not("archived_at", "is", null);
+        const archivedIds = new Map((arch || []).map((a) => [a.id, a.archived_at]));
         setState({
           loading: false,
-          owners: data || [],
+          owners: (data || []).map((o) => ({ ...o, archived_at: archivedIds.get(o.id) || null })),
           error: error ? "We couldn't load the owners. Refresh the page to try again." : "",
         });
       });
@@ -37,14 +39,24 @@ export default function OwnersTable() {
 
   const { loading, owners, error } = state;
   const q = query.trim().toLowerCase();
-  const shown = owners.filter((o) => matches(o, q));
+  // Archived landlords (0114) live on the Archived page.
+  const archivedCount = owners.filter((o) => o.archived_at).length;
+  const shown = owners.filter((o) => !o.archived_at && matches(o, q));
 
   return (
     <div className="stack" style={{ gap: 24 }}>
       <div className="admin-head">
         <div style={{ display: "grid", gap: 8 }}>
           <h1 className="admin-title">Owners</h1>
-          <p className="small">The people and companies who own the properties IRep manages.</p>
+          <p className="small">
+            The people and companies who own the properties IRep manages.
+            {archivedCount ? (
+              <>
+                {" "}
+                <Link href="/admin/archived">{archivedCount} archived</Link>
+              </>
+            ) : null}
+          </p>
         </div>
         <Link className="btn primary" href="/admin/owners/new">
           Add Owner

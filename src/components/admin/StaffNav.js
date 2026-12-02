@@ -75,6 +75,7 @@ export const NAV_GROUPS = [
     items: [
       { key: "properties", label: "Properties", href: "/admin/properties" },
       { key: "owners", label: "Owners", href: "/admin/owners" },
+      { key: "archived", label: "Archived", href: "/admin/archived", muted: true },
       { key: "owner-requests", label: "Owner Requests", href: "/admin/owner-requests", count: "ownerRequestsOpen", note: "open" },
       { key: "invites", label: "Portal Invitations", href: "/admin/invites" },
       { key: "contract-signatures", label: "Contract Signatures", href: "/admin/signatures?for=landlords" },

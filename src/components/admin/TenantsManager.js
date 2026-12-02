@@ -15,7 +15,7 @@ import { useLiveRefresh } from "@/lib/useLiveRefresh";
 // Every tenant in one place: edit details, move between tenancies, unassign (kept on file,
 // migration 0047), and send the portal invitation, move-in welcome email or PayProp letter.
 const SELECT =
-  "id, full_name, email, phone, is_primary, profile_id, portal_invited_at, created_at, tenancy_id, tenancy:tenancies(id, status, start_date, end_date, renewal_choice, renewal_prompted_at, rent, collects_rent, payprop_letter_path, unit:units(id, label, property:properties(id, address, city)))";
+  "id, full_name, email, phone, is_primary, profile_id, portal_invited_at, created_at, tenancy_id, tenancy:tenancies(id, status, start_date, end_date, renewal_choice, renewal_prompted_at, rent, collects_rent, payprop_letter_path, unit:units(id, label, property:properties(id, address, city, archived)))";
 
 const FILTERS = [
   { key: "current", label: "Current", test: (p) => p.tenancy && ["active", "notice"].includes(p.tenancy.status) },
@@ -45,7 +45,10 @@ async function loadTenants() {
   ]);
   if (error) throw new Error("We couldn't load tenants. Refresh the page to try again.");
   const out = new Set((outs || []).map((o) => o.email));
-  return (data || []).map((p) => ({ ...p, unsubscribed: Boolean(p.email && out.has(p.email.trim().toLowerCase())) }));
+  // Tenants at archived properties (0114) are only shown on the Archived page.
+  return (data || [])
+    .filter((p) => p.tenancy?.unit?.property?.archived !== true)
+    .map((p) => ({ ...p, unsubscribed: Boolean(p.email && out.has(p.email.trim().toLowerCase())) }));
 }
 
 // Who a portal invitation can go to: has an email, no account yet, on a tenancy, not unsubscribed.

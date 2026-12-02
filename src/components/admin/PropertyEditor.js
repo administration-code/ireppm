@@ -15,6 +15,7 @@ import RecordSignatures from "./signatures/RecordSignatures";
 import PropertySummary from "./PropertySummary";
 import UnitCard from "./UnitCard";
 import UnitForm from "./UnitForm";
+import ArchiveControl from "./ArchiveControl";
 
 const UNIT_SELECT = `${UNIT_FIELDS}, tenancies(id, status, rent, start_date, tenancy_tenants(full_name, is_primary, created_at))`;
 
@@ -82,6 +83,8 @@ export default function PropertyEditor({ id, initialOwnerId }) {
       </div>
 
       {error ? <div className="warnbox">{error}</div> : null}
+
+      <ArchiveControl kind="property" id={property.id} name={propertyTitle(property)} />
 
       <PropertySummary property={property} />
 
