@@ -104,6 +104,14 @@ export default function PaypropLetterBulk() {
         sent_at: sentAt,
       });
       if (!error) await sb.from("tenancies").update({ payprop_letter_path: path, payprop_letter_name: r.file.name, payprop_letter_sent_at: sentAt }).eq("id", r.tenancyId);
+      // Already emailed: the tenant is set up in PayProp and has the letter, so tick the onboarding card.
+      if (!error && alreadySent)
+        await sb
+          .from("lease_onboarding")
+          .update({ payprop_added: true, payprop_letter_sent: true, status: "done", done_at: new Date().toISOString() })
+          .eq("tenancy_id", r.tenancyId)
+          .eq("kind", "lease")
+          .eq("status", "open");
       out[i] = { ...r, status: error ? "Saved file, but couldn't attach it" : "done" };
       if (!error) ok += 1;
       setRows([...out]);

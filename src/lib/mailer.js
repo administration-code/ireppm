@@ -20,15 +20,18 @@ async function send(msg) {
   // Archived landlords and tenants of archived properties get no portal email (0114).
   try {
     const { getSupabaseAdmin } = await import("@/lib/supabase-admin");
-    const { archivedEmails } = await import("@/lib/archive");
-    const blocked = await archivedEmails(getSupabaseAdmin());
+    const { archivedEmails, testEmails } = await import("@/lib/archive");
+    const sbA = getSupabaseAdmin();
+    const blocked = new Set(await archivedEmails(sbA));
+    // Test accounts get nothing unless the send is explicitly a test (e.g. a Notice to Tenants test send).
+    if (!msg.allowTest) for (const e of await testEmails(sbA)) blocked.add(e);
     if (blocked.size) {
       const keep = (v) => list(v).filter((a) => !blocked.has(bare(a).toLowerCase()));
       const removed = [...list(msg.to), ...list(msg.cc), ...list(msg.bcc)].filter((a) => blocked.has(bare(a).toLowerCase()));
       if (removed.length) {
         msg = { ...msg, to: keep(msg.to), cc: keep(msg.cc), bcc: keep(msg.bcc) };
         if (!msg.to.length && !msg.cc.length && !msg.bcc.length) {
-          console.log(`[mailer] not sent (archived): ${removed.map(bare).join(", ")}`);
+          console.log(`[mailer] not sent (archived or test account): ${removed.map(bare).join(", ")}`);
           return { data: { ok: true, skipped: "archived" }, error: null, provider: "none" };
         }
         if (!msg.to.length) msg.to = msg.cc.length ? [msg.cc.shift()] : [msg.bcc.shift()];
@@ -37,8 +40,9 @@ async function send(msg) {
   } catch {
     // Never block mail because the archive check failed.
   }
-  const result = await deliver(msg);
-  await logSend(msg, result);
+  const { allowTest, ...clean } = msg;
+  const result = await deliver(clean);
+  await logSend(clean, result);
   return result;
 }
 

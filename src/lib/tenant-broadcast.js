@@ -134,7 +134,15 @@ export async function sendNoticeBatch(sb, noticeId) {
     : { data: [] };
   for (const r of claimed || []) {
     const msg = render(notice.subject, notice.body, r);
-    const { error } = await mailer().emails.send({ from: FROM, to: [r.email], replyTo: SITE.email, subject: msg.subject, html: msg.html, text: msg.text });
+    const { error } = await mailer().emails.send({
+      from: FROM,
+      to: [r.email],
+      replyTo: SITE.email,
+      subject: msg.subject,
+      html: msg.html,
+      text: msg.text,
+      allowTest: Boolean(notice.scope?.include_test),
+    });
     if (error) {
       await sb.from("tenant_notice_recipients").update({ status: "failed", error: String(error.message || "Failed").slice(0, 300) }).eq("id", r.id);
       continue;

@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { getBrowserClient } from "@/lib/supabase";
 
+import { emailChangedSince } from "@/lib/payprop-letter-status";
+
 async function authHeader() {
   const { data } = await getBrowserClient().auth.getSession();
   return { Authorization: `Bearer ${data?.session?.access_token || ""}` };
@@ -222,6 +224,11 @@ export default function PaypropLetter({ tenancyId }) {
                   {" · "}
                   {l.sent_at ? `emailed ${when(l.sent_at)}${(l.sent_to || []).length ? ` to ${l.sent_to.join(", ")}` : ""}` : "not emailed yet"}
                 </p>
+                {emailChangedSince(l, people).length ? (
+                  <p className="small err" style={{ margin: 0 }}>
+                    ⚠ Email changed since sent ({emailChangedSince(l, people).map((p) => `${p.full_name}: now ${p.email}`).join("; ")}). Send again?
+                  </p>
+                ) : null}
               </div>
               <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
                 <button type="button" className="btn ghost sm" onClick={() => view(l)}>

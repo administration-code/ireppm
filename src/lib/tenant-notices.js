@@ -134,6 +134,16 @@ export async function emailPaypropLetter(sb, tenancyId, { letterId, to, personId
     await markLetterSent(sb, letter, recipients);
     results.push({ letter: letter.label || letter.file_name || "Letter", to: recipients });
   }
+  // A PayProp letter only exists once the tenant is set up in PayProp: tick both on the open onboarding card.
+  if (results.length) {
+    await sb
+      .from("lease_onboarding")
+      .update({ payprop_added: true, payprop_letter_sent: true, status: "done", done_at: new Date().toISOString() })
+      .eq("tenancy_id", t.id)
+      .eq("kind", "lease")
+      .eq("status", "open")
+      .then(() => null, () => null);
+  }
   return { sent: true, results, to: results.flatMap((x) => x.to) };
 }
 

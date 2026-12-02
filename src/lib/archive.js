@@ -4,39 +4,60 @@ import "server-only";
 
 // Emails that must not get portal email: archived landlords, and tenants whose only homes are at
 // archived properties. Anyone who's also an active landlord or a tenant somewhere live still gets mail.
-let cache = { at: 0, set: new Set() };
-export async function archivedEmails(sb) {
-  if (Date.now() - cache.at < 5 * 60000) return cache.set;
+let cache = { at: 0, set: new Set(), test: new Set() };
+async function loadBlocked(sb) {
+  if (Date.now() - cache.at < 5 * 60000) return cache;
   const clean = (e) => String(e || "").trim().toLowerCase();
   const set = new Set();
+  const test = new Set();
   try {
-    const [{ data: owners, error: oErr }, { data: tenants }] = await Promise.all([
-      sb.from("owners").select("email, archived_at"),
-      sb.from("tenancy_tenants").select("email, tenancy:tenancies(status, unit:units(property:properties(archived)))").not("email", "is", null),
+    const [{ data: owners, error: oErr }, { data: tenants }, { data: props }] = await Promise.all([
+      sb.from("owners").select("id, email, archived_at"),
+      sb.from("tenancy_tenants").select("email, tenancy:tenancies(status, unit:units(property:properties(archived, is_practice)))").not("email", "is", null),
+      sb.from("properties").select("owner_id, archived, is_practice"),
     ]);
     const live = new Set();
+    const liveTest = new Set();
+    // Landlords whose only properties are practice (test) properties.
+    const realOwner = new Set((props || []).filter((p) => !p.is_practice).map((p) => p.owner_id));
+    const testOwner = new Set((props || []).filter((p) => p.is_practice && !realOwner.has(p.owner_id)).map((p) => p.owner_id));
     for (const o of oErr ? [] : owners || []) {
       const e = clean(o.email);
       if (!e) continue;
       if (o.archived_at) set.add(e);
       else live.add(e);
+      if (testOwner.has(o.id)) test.add(e);
+      else liveTest.add(e);
     }
     for (const t of tenants || []) {
       const e = clean(t.email);
       if (!e) continue;
-      const archived = t.tenancy?.unit?.property?.archived === true;
-      if (archived) set.add(e);
+      const p = t.tenancy?.unit?.property;
+      if (p?.archived === true) set.add(e);
       else if (t.tenancy && ["active", "notice", "upcoming"].includes(t.tenancy.status)) live.add(e);
+      if (p?.is_practice) test.add(e);
+      else if (t.tenancy) liveTest.add(e);
     }
     for (const e of live) set.delete(e);
-    for (const e of [...set]) if (/@ireppm\.ca$/i.test(e)) set.delete(e); // staff and test addresses always get mail
+    for (const e of [...set]) if (/@ireppm\.ca$/i.test(e)) set.delete(e); // staff addresses always get mail
+    for (const e of liveTest) test.delete(e);
   } catch {
     // Never block mail because this check failed.
   }
-  cache = { at: Date.now(), set };
-  return set;
+  cache = { at: Date.now(), set, test };
+  return cache;
 }
-export const clearArchivedCache = () => (cache = { at: 0, set: new Set() });
+
+// Emails that must not get portal email: archived landlords, and tenants whose only homes are at
+// archived properties. Anyone who's also an active landlord or a tenant somewhere live still gets mail.
+export async function archivedEmails(sb) {
+  return (await loadBlocked(sb)).set;
+}
+// Test accounts (practice landlord and practice tenants): no portal email unless a send says it's a test.
+export async function testEmails(sb) {
+  return (await loadBlocked(sb)).test;
+}
+export const clearArchivedCache = () => (cache = { at: 0, set: new Set(), test: new Set() });
 
 export async function setOwnerArchived(sb, ownerId, archive, note) {
   const now = new Date().toISOString();

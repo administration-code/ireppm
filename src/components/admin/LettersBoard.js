@@ -11,12 +11,21 @@ import { LETTER_SELECT, lastMonth, letterProperties, letterTotals } from "@/lib/
 import { sendLetters, sendSummary } from "@/lib/send-letters";
 
 async function loadLetters(month) {
-  const { data, error } = await getBrowserClient()
+  const sb = getBrowserClient();
+  const { data, error } = await sb
     .from("owner_letters")
-    .select(`${LETTER_SELECT}, owner:owners(id, name, email)`)
+    .select(`${LETTER_SELECT}, owner:owners(id, name, email, properties(archived, is_practice))`)
     .eq("period", `${month}-01`);
   if (error) throw error;
-  return (data || []).sort((a, b) => String(a.owner?.name).localeCompare(String(b.owner?.name)));
+  // Archived landlords (0114) and test landlords never get letters.
+  const { data: arch } = await sb.from("owners").select("id").not("archived_at", "is", null);
+  const archived = new Set((arch || []).map((o) => o.id));
+  return (data || [])
+    .map((l) => ({
+      ...l,
+      excluded: archived.has(l.owner?.id) ? "archived" : !(l.owner?.properties || []).some((p) => !p.archived && !p.is_practice) ? "test or archived properties" : "",
+    }))
+    .sort((a, b) => String(a.owner?.name).localeCompare(String(b.owner?.name)));
 }
 
 const sentDate = (l) =>
@@ -28,6 +37,7 @@ export default function LettersBoard({ initialMonth }) {
   const [state, setState] = useState({ loading: true, letters: [], error: "" });
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState({ ok: false, text: "" });
+  const [show, setShow] = useState("all");
 
   const reload = useCallback(async () => {
     try {
@@ -70,7 +80,9 @@ export default function LettersBoard({ initialMonth }) {
     setBusy("");
   }
 
-  const drafts = state.letters.filter((l) => l.status === "draft");
+  const drafts = state.letters.filter((l) => l.status === "draft" && !l.excluded);
+  const sentCount = state.letters.filter((l) => l.status === "sent").length;
+  const excludedCount = state.letters.filter((l) => l.status === "draft" && l.excluded).length;
   const withEmail = drafts.filter((l) => l.owner?.email);
   const noEmail = drafts.filter((l) => !l.owner?.email);
 
@@ -90,7 +102,8 @@ export default function LettersBoard({ initialMonth }) {
     setBusy("");
   }
 
-  const { loading, letters, error } = state;
+  const { loading, error } = state;
+  const letters = state.letters.filter((l) => (show === "draft" ? l.status === "draft" : show === "sent" ? l.status === "sent" : true));
 
   return (
     <div className="stack" style={{ gap: 24 }}>
@@ -135,10 +148,32 @@ export default function LettersBoard({ initialMonth }) {
         <h2 id="sec-letters" className="sec-title">
           {monthLabel(`${month}-01`)} letters
         </h2>
+        {!loading && state.letters.length ? (
+          <div className="req-actions" style={{ flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" }}>
+            <p style={{ margin: 0 }}>
+              <b>
+                {sentCount} sent · {drafts.length} draft{drafts.length === 1 ? "" : "s"}
+              </b>
+              {drafts.length && !sentCount ? <span className="small"> · nothing sent yet for this month</span> : null}
+              {excludedCount ? <span className="small"> · {excludedCount} not sent (archived or test landlord)</span> : null}
+            </p>
+            <div className="seg">
+              {[
+                ["all", "All"],
+                ["draft", "Draft"],
+                ["sent", "Sent"],
+              ].map(([k, l]) => (
+                <button key={k} type="button" aria-pressed={show === k} onClick={() => setShow(k)}>
+                  {l}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
         {loading ? (
           <p className="small">Loading letters…</p>
         ) : !letters.length ? (
-          <p className="small">No letters for this month yet. Choose “Prepare letters” to draft them.</p>
+          <p className="small">{state.letters.length ? "No letters match this filter." : "No letters for this month yet. Choose “Prepare letters” to draft them."}</p>
         ) : (
           <div className="table-scroll">
             <table className="admin-table">
@@ -171,6 +206,8 @@ export default function LettersBoard({ initialMonth }) {
                       <td>
                         {l.status === "sent" ? (
                           <span className="pill cs-full">Sent {sentDate(l)}</span>
+                        ) : l.excluded ? (
+                          <span className="pill us-offline">Won&apos;t be sent ({l.excluded})</span>
                         ) : (
                           <span className="pill opt">Draft</span>
                         )}

@@ -1,5 +1,6 @@
 import StaffGate from "@/components/admin/StaffGate";
 import PaypropLetterBulk from "@/components/admin/PaypropLetterBulk";
+import PaypropLetterStatus from "@/components/admin/PaypropLetterStatus";
 
 export const metadata = { title: "PayProp Letters" };
 
@@ -13,6 +14,7 @@ export default function PaypropLettersPage() {
             Upload many letters at once. For one new tenant, use the PayProp welcome letter box on their tenancy (unit page) instead, which can also email it to them.
           </p>
         </div>
+        <PaypropLetterStatus />
         <PaypropLetterBulk />
       </div>
     </StaffGate>

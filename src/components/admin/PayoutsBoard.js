@@ -17,7 +17,7 @@ async function loadPayouts(month) {
   const gen = await sb.rpc("generate_rent_charges", { p_month: period });
   const [totals, properties, ppFees] = await Promise.all([
     sb.from("owner_statement_totals").select("*").eq("period", period),
-    sb.from("properties").select("id, address, city, owner:owners(id, name)"),
+    sb.from("properties").select("id, address, city, archived, owner:owners(id, name)"),
     sb.from("payprop_fees_by_month").select("property_id, payprop_fee").eq("period", period),
   ]);
   const byId = new Map((properties.data || []).map((p) => [p.id, p]));
@@ -28,6 +28,8 @@ async function loadPayouts(month) {
       const marked = Number(t.fee_payprop || 0);
       return { ...t, property: byId.get(t.property_id), payprop_marked: marked > 0, payprop_fee: marked > 0 ? marked : ppBy.get(t.property_id) || 0 };
     })
+    // Archived properties (and archived landlords' properties) aren't listed.
+    .filter((r) => !r.property?.archived)
     .sort((a, b) => String(a.property?.address).localeCompare(String(b.property?.address)));
   const failed = gen.error || totals.error || properties.error;
   return { rows, error: failed ? "Some figures couldn't load. Refresh the page to try again." : "" };

@@ -48,11 +48,11 @@ export async function buildToday(sb) {
   const { data: arrTen } = arrearsIds.length
     ? await sb
         .from("tenancies")
-        .select("id, status, collects_rent, notes, unit:units(label, property:properties(address)), tenancy_tenants(full_name, is_primary)")
+        .select("id, status, collects_rent, notes, unit:units(label, property:properties(address, archived, is_practice)), tenancy_tenants(full_name, is_primary)")
         .in("id", arrearsIds)
     : { data: [] };
   const owing = (arrTen || [])
-    .filter((t) => t.collects_rent !== false && ["active", "notice", "ended"].includes(t.status))
+    .filter((t) => t.collects_rent !== false && ["active", "notice", "ended"].includes(t.status) && !t.unit?.property?.archived && !t.unit?.property?.is_practice)
     .map((t) => ({ tenancy_id: t.id, tenancy: t, balance: Number(balOf.get(t.id)?.balance || 0), monthOwing: Number(monthOf.get(t.id)?.outstanding || 0), lastPaid: balOf.get(t.id)?.last_paid_on || monthOf.get(t.id)?.last_paid_on || null }))
     .filter((r) => r.balance > 0.5 || r.monthOwing > 0.5)
     .sort((x, y) => Math.max(y.balance, y.monthOwing) - Math.max(x.balance, x.monthOwing));
@@ -179,6 +179,39 @@ export async function buildToday(sb) {
         return `${at}: ${v.title}, ${place(v.unit)} (${notice})`;
       });
     if (lines.length) sections.push({ title: `Maintenance visits, next 3 days (${lines.length})`, lines: cap(lines, "Maintenance") });
+  }
+
+  // 2c. Move-ins that should have started but are still "upcoming" (the unit still has a current tenancy).
+  {
+    const { data: stuck } = await sb
+      .from("tenancies")
+      .select("id, unit_id, start_date, unit:units(label, property:properties(address, archived, is_practice)), tenancy_tenants(full_name, is_primary)")
+      .eq("status", "upcoming")
+      .lte("start_date", today);
+    const live = (stuck || []).filter((t) => !t.unit?.property?.archived && !t.unit?.property?.is_practice);
+    if (live.length) {
+      const lines = [];
+      for (const t of live) {
+        const { data: cur } = await sb.from("tenancies").select("status, tenancy_tenants(full_name, is_primary)").eq("unit_id", t.unit_id).in("status", ["active", "notice"]).neq("id", t.id).limit(1);
+        const who = cur?.[0] ? names(cur[0]) || "the current tenant" : "";
+        lines.push(`${names(t)}, ${place(t.unit)}: was due to move in ${md(t.start_date)}${who ? `, but ${who} is still ${cur[0].status === "notice" ? "on notice" : "active"} there. End that tenancy (with the move-out date) and the new one starts automatically.` : ". It will start with the next daily run."}`);
+      }
+      sections.push({ title: `Move-ins waiting (${lines.length})`, lines: cap(lines, "Units") });
+    }
+  }
+
+  // 2d. Landlord letters still in draft more than 2 days after they were prepared.
+  {
+    const { data: drafts } = await sb
+      .from("owner_letters")
+      .select("period, created_at, owner:owners(archived_at, properties(archived, is_practice))")
+      .eq("status", "draft")
+      .lt("created_at", new Date(Date.now() - 2 * 86400000).toISOString());
+    const real = (drafts || []).filter((l) => !l.owner?.archived_at && (l.owner?.properties || []).some((p) => !p.archived && !p.is_practice));
+    const byMonth = {};
+    for (const l of real) byMonth[l.period] = (byMonth[l.period] || 0) + 1;
+    for (const [period, n] of Object.entries(byMonth).sort())
+      sections.push({ title: `Landlord letters for ${new Date(`${period.slice(0, 10)}T12:00:00`).toLocaleDateString("en-CA", { month: "long", year: "numeric" })} not sent yet (${n})`, lines: [`${n} draft letter${n === 1 ? "" : "s"}: check them on Landlord Letters, then Send All Drafts.`] });
   }
 
   // 3. Onboarding open

@@ -53,9 +53,22 @@ export async function POST(request) {
   const skipped = [];
   const failed = [];
 
+  // Archived landlords (0114) and test landlords never get letters.
+  const ownerIds = [...new Set((letters || []).map((l) => l.owner_id))];
+  const [{ data: archivedOwners }, { data: liveProps }] = await Promise.all([
+    sb.from("owners").select("id").in("id", ownerIds).not("archived_at", "is", null),
+    sb.from("properties").select("owner_id").in("owner_id", ownerIds).eq("archived", false).eq("is_practice", false),
+  ]);
+  const noLetter = new Set((archivedOwners || []).map((o) => o.id));
+  const hasLive = new Set((liveProps || []).map((p) => p.owner_id));
+
   for (const letter of letters || []) {
     const to = String(letter.owner?.email || "").trim();
     const name = letter.owner?.name || letter.data?.owner?.name || "";
+    if (noLetter.has(letter.owner_id) || !hasLive.has(letter.owner_id)) {
+      skipped.push({ id: letter.id, name, reason: "archived or test landlord" });
+      continue;
+    }
     if (!to) {
       skipped.push({ id: letter.id, name, reason: "no email on file" });
       continue;
