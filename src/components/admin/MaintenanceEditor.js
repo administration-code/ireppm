@@ -367,6 +367,12 @@ export default function MaintenanceEditor({ id }) {
         </div>
       </div>
 
+      {request.estimate_request_id ? (
+        <div className="okbox" role="note">
+          Work order from an approved estimate.{" "}
+          <Link href={`/admin/maintenance/${request.estimate_request_id}`}>Open the estimate request</Link>
+        </div>
+      ) : null}
       <EstimateBox request={request} />
 
       {request.tenant_confirmed ? (

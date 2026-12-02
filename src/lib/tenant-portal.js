@@ -61,6 +61,12 @@ export async function portalData(sb, userId) {
     sb.from("signature_requests").select("id, tenancy_id, title, completed_at").eq("kind", "lease").eq("status", "completed").not("signed_file_path", "is", null).in("tenancy_id", ids),
     sb.from("notices").select("id, tenancy_id, form, title, served_on, signature_request_id").in("tenancy_id", ids).eq("status", "served").not("served_on", "is", null),
   ]);
+  // Estimate requests that became a work order (0113) aren't "is it fixed?" questions.
+  const doneIds = (jobs.data || []).filter((x) => x.status === "completed").map((x) => x.id);
+  const { data: rolled, error: rolledErr } = doneIds.length
+    ? await sb.from("maintenance_requests").select("id").in("id", doneIds).not("work_order_id", "is", null)
+    : { data: [] };
+  const rolledOver = new Set(rolledErr ? [] : (rolled || []).map((x) => x.id));
 
   const byTen = new Map(all.map((t) => [t.id, t]));
   const balOf = new Map((bal.data || []).map((b) => [b.tenancy_id, b]));
@@ -92,7 +98,7 @@ export async function portalData(sb, userId) {
       ].sort((a, b2) => String(a.at).localeCompare(String(b2.at))),
       toConfirm: managed
         ? (jobs.data || [])
-            .filter((j) => j.tenancy_id === t.id && j.status === "completed" && !j.tenant_confirmed)
+            .filter((j) => j.tenancy_id === t.id && j.status === "completed" && !j.tenant_confirmed && !rolledOver.has(j.id))
             .map((j) => ({ id: j.id, title: j.title, done_on: String(j.completed_at || j.vendor_done_at || "").slice(0, 10) }))
         : [],
     };

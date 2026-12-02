@@ -11,6 +11,16 @@ export default function EstimateBox({ request: r }) {
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState({ ok: false, text: "" });
   if (r.vendor_outcome !== "estimate" && !r.vendor_estimate_at) return null;
+  if (r.work_order_id)
+    return (
+      <section className="boxed stack okbox" style={{ gap: 6 }} aria-label="Estimate">
+        <b>Estimate approved: work order created</b>
+        <span className="small">
+          This estimate request is closed. The work continues on{" "}
+          <a href={`/admin/maintenance/${r.work_order_id}`}>the work order</a>.
+        </span>
+      </section>
+    );
   const cost = Number(r.estimated_cost) || 0;
   const decided = ["approved", "declined"].includes(r.owner_approval);
 
@@ -26,7 +36,8 @@ export default function EstimateBox({ request: r }) {
     const out = res ? await res.json().catch(() => ({})) : {};
     setBusy("");
     if (!res?.ok) return setMsg({ ok: false, text: out.error || "That didn't go through. Try again." });
-    // Reload so the form below shows the new approval and status.
+    // A new work order: open it. Otherwise reload so the form below shows the new approval and status.
+    if (action === "approve_create" && out.work_order_id) return window.location.assign(`/admin/maintenance/${out.work_order_id}`);
     window.location.reload();
   }
 
@@ -50,8 +61,18 @@ export default function EstimateBox({ request: r }) {
           <button type="button" className={`btn ${r.estimate_sent_at ? "ghost" : "primary"} sm`} disabled={Boolean(busy) || !cost} onClick={() => go("send")}>
             {busy === "send" ? "Sending…" : r.estimate_sent_at ? "Send Again" : "Send Estimate to Landlord"}
           </button>
+          <button
+            type="button"
+            className="btn primary sm"
+            disabled={Boolean(busy) || Boolean(r.work_order_id)}
+            onClick={() => {
+              if (window.confirm("Mark the landlord's approval, close this estimate request and create a work order for the contractor?")) go("approve_create");
+            }}
+          >
+            {busy === "approve_create" ? "Creating…" : "Approve and Create Work Order"}
+          </button>
           <button type="button" className="btn ghost sm" disabled={Boolean(busy)} onClick={() => go("approved")}>
-            {busy === "approved" ? "Saving…" : "Landlord Approved"}
+            {busy === "approved" ? "Saving…" : "Landlord Approved (Same Request)"}
           </button>
           <button type="button" className="link-btn small" disabled={Boolean(busy)} onClick={() => go("declined")}>
             Landlord Declined

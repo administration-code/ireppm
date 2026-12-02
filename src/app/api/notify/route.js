@@ -97,6 +97,10 @@ export async function POST(request) {
     return NextResponse.json({ ok: true, skipped: true });
   }
 
+  // A work order made from an approved estimate: the landlord already approved it, and the contractor
+  // and staff were told by "Approve and Create Work Order", so no new-request emails.
+  if (table === "maintenance_requests" && record.estimate_request_id) return NextResponse.json({ ok: true, skipped: true });
+
   // From here on, always answer 200 so the database webhook doesn't retry endlessly.
   try {
     // Showing requests go to the property's showing agent(s) (or the default contact) and staff.
