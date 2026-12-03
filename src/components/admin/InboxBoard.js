@@ -19,14 +19,29 @@ export default function InboxBoard() {
   const [failed, setFailed] = useState([]);
   useEffect(() => {
     // Emails the portal couldn't send in the last two weeks (portal_sent exists after migration 0096).
-    getBrowserClient()
-      .from("portal_sent")
-      .select("id, sent_at, to_emails, subject, error")
-      .eq("status", "failed")
-      .gte("sent_at", new Date(Date.now() - 14 * 86400000).toISOString())
-      .order("sent_at", { ascending: false })
-      .limit(20)
-      .then(({ data, error }) => setFailed(error ? [] : data || []));
+    // A failure that was later sent (same recipient and subject, e.g. a retry) isn't shown.
+    (async () => {
+      const since = new Date(Date.now() - 14 * 86400000).toISOString();
+      const sb = getBrowserClient();
+      const { data, error } = await sb
+        .from("portal_sent")
+        .select("id, sent_at, to_emails, subject, error")
+        .eq("status", "failed")
+        .gte("sent_at", since)
+        .order("sent_at", { ascending: false })
+        .limit(200);
+      if (error || !data?.length) return setFailed([]);
+      const subjects = [...new Set(data.map((f) => f.subject).filter(Boolean))];
+      const { data: ok } = await sb.from("portal_sent").select("sent_at, to_emails, subject").eq("status", "sent").gte("sent_at", since).in("subject", subjects).limit(5000);
+      const key = (to, subj) => `${String(to || "").trim().toLowerCase()}|${subj}`;
+      const lastOk = new Map();
+      for (const r of ok || []) for (const to of r.to_emails || []) {
+        const k = key(to, r.subject);
+        if (!lastOk.has(k) || lastOk.get(k) < r.sent_at) lastOk.set(k, r.sent_at);
+      }
+      const still = data.filter((f) => !(f.to_emails || []).every((to) => (lastOk.get(key(to, f.subject)) || "") > f.sent_at));
+      setFailed(still.slice(0, 20));
+    })();
   }, []);
   async function load() {
     let q = getBrowserClient().from("inbound_emails").select("*").order("received_at", { ascending: false }).limit(200);
