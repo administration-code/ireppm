@@ -19,7 +19,7 @@ import {
 import RentNav, { RentHead } from "./RentNav";
 import FrontLobbyReport from "./FrontLobbyReport";
 import CreditReports from "./CreditReports";
-import PaypropCredits from "./PaypropCredits";
+import { loadCredits, markCredit, OUTSIDE } from "@/lib/payprop-credits";
 
 async function loadBoard(month) {
   const sb = getBrowserClient();
@@ -250,6 +250,7 @@ export default function RentBoard() {
         setFind={setFind}
         copied={copied}
         setCopied={setCopied}
+        setMonth={setMonth}
       />
 
       <section className="boxed stack" aria-labelledby="sec-arrears">
@@ -307,14 +308,37 @@ export default function RentBoard() {
       </section>
 
       <CreditReports arrears={arrears} balances={state.balances} tenancies={state.tenancies} refreshKey={state.lastReported} />
-
-      <PaypropCredits tenancies={state.tenancies} />
     </div>
   );
 }
 
 // Paid vs in arrears, one row per tenant, so staff can update PayProp quickly.
-function TenantsPaid({ month, loading, people: everyone, who, setWho, how, setHow, find, setFind, copied, setCopied }) {
+function TenantsPaid({ month, loading, people: everyone, who, setWho, how, setHow, find, setFind, copied, setCopied, setMonth }) {
+  // PayProp credit notes for rent paid outside PayProp (0116): this month's per row, earlier months as a to-do line.
+  const [credits, setCredits] = useState({ off: false, groups: new Map() });
+  const [creditKey, setCreditKey] = useState(0);
+  const [creditBusy, setCreditBusy] = useState("");
+  const [creditMsg, setCreditMsg] = useState("");
+  const backFrom = (() => {
+    const d = new Date(`${month}-01T12:00:00`);
+    d.setMonth(d.getMonth() - 3);
+    return d.toISOString().slice(0, 7);
+  })();
+  useEffect(() => {
+    loadCredits(backFrom).then(setCredits);
+  }, [backFrom, creditKey]);
+  const credit = (tenancyId) => credits.groups.get(`${tenancyId}|${month}`);
+  const earlier = [...credits.groups.values()].filter((g) => g.month < month && g.todo.length);
+  const earlierByMonth = earlier.reduce((m, g) => ((m[g.month] = (m[g.month] || 0) + 1), m), {});
+  const showCredit = OUTSIDE.includes(how);
+  async function tick(g, value) {
+    setCreditBusy(`${g.tenancy_id}|${g.month}`);
+    const out = await markCredit(g, value);
+    setCreditBusy("");
+    if (out.error) return setCreditMsg(out.error);
+    setCreditMsg("");
+    setCreditKey((k) => k + 1);
+  }
   const methodsOf = (p) => p.c?.methods || [];
   const methodsUsed = [...new Set(everyone.flatMap(methodsOf))].sort((a, b) =>
     String(methodText(a)).localeCompare(String(methodText(b)))
@@ -416,6 +440,29 @@ function TenantsPaid({ month, loading, people: everyone, who, setWho, how, setHo
           {copied}
         </p>
       ) : null}
+      {credits.off ? (
+        <p className="small" style={{ margin: 0 }}>Run migration 0116 to tick off PayProp credit notes here.</p>
+      ) : showCredit ? (
+        <p className="small" style={{ margin: 0 }}>
+          The PayProp column is for tenants set up in PayProp who paid another way: once you&apos;ve issued the credit note in PayProp, click Credit
+          Note Done.
+        </p>
+      ) : null}
+      {earlier.length ? (
+        <div className="warnbox" style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+          <span>
+            {earlier.length} PayProp credit note{earlier.length === 1 ? "" : "s"} still to do from earlier months:
+          </span>
+          {Object.entries(earlierByMonth)
+            .sort()
+            .map(([m, n]) => (
+              <button key={m} type="button" className="link-btn" onClick={() => (setMonth(m), setHow(""), setWho("all"))}>
+                {monthLabel(`${m}-01`)} ({n})
+              </button>
+            ))}
+        </div>
+      ) : null}
+      {creditMsg ? <span className="small err">{creditMsg}</span> : null}
       {loading ? (
         <p className="small">Loading…</p>
       ) : !shown.length ? (
@@ -442,6 +489,7 @@ function TenantsPaid({ month, loading, people: everyone, who, setWho, how, setHo
                 <th scope="col" className="r">Total owing</th>
                 <th scope="col">Last paid</th>
                 <th scope="col">Status</th>
+                {showCredit || shown.some((p) => credit(p.tenancy?.id)?.todo.length) ? <th scope="col">PayProp</th> : null}
               </tr>
             </thead>
             <tbody>
@@ -461,6 +509,35 @@ function TenantsPaid({ month, loading, people: everyone, who, setWho, how, setHo
                   <td>
                     <span className={`pill ${p.behind ? "cs-none" : "cs-full"}`}>{p.behind ? "In arrears" : "Paid"}</span>
                   </td>
+                  {showCredit || shown.some((x) => credit(x.tenancy?.id)?.todo.length) ? (
+                    <td>
+                      {(() => {
+                        const g = credit(p.tenancy?.id);
+                        if (!g) return <span className="small">—</span>;
+                        const busyNow = creditBusy === `${g.tenancy_id}|${g.month}`;
+                        if (!g.todo.length)
+                          return (
+                            <span className="small" style={{ whiteSpace: "nowrap" }}>
+                              {g.notNeeded ? "Not needed" : "✓ Credit note done"}
+                              {g.doneAt ? ` ${shortDate(String(g.doneAt).slice(0, 10))}` : ""}{" "}
+                              <button type="button" className="link-btn small" onClick={() => tick(g, null)} disabled={busyNow}>
+                                Undo
+                              </button>
+                            </span>
+                          );
+                        return (
+                          <span style={{ display: "flex", flexWrap: "wrap", gap: 4, alignItems: "center" }}>
+                            <button type="button" className="btn primary sm" style={{ whiteSpace: "nowrap" }} onClick={() => tick(g, "done")} disabled={busyNow}>
+                              Credit Note Done
+                            </button>
+                            <button type="button" className="link-btn small" onClick={() => tick(g, "not_needed")} disabled={busyNow}>
+                              Not needed
+                            </button>
+                          </span>
+                        );
+                      })()}
+                    </td>
+                  ) : null}
                 </tr>
               ))}
             </tbody>
