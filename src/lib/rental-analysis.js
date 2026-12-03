@@ -157,6 +157,8 @@ export function blankAnalysis(prefill = {}) {
     prop_type: "",
     bedrooms: "",
     bathrooms: "",
+    basement_bedrooms: "",
+    basement_bathrooms: "",
     sq_ft: "",
     size_note: "",
     features: "",
@@ -181,10 +183,10 @@ export function blankAnalysis(prefill = {}) {
 }
 
 // Database row ↔ form values (numbers as strings in the form; empty strings saved as null).
-const NUMERIC = ["bedrooms", "bathrooms", "sq_ft", "rec_rent", "range_low", "range_high", "first_year_discount"];
+const NUMERIC = ["bedrooms", "bathrooms", "basement_bedrooms", "basement_bathrooms", "sq_ft", "rec_rent", "range_low", "range_high", "first_year_discount"];
 export const FIELDS = [
   "inquiry_id", "owner_id", "property_id", "prepared_for_name", "prepared_for_email", "prepared_by", "analysis_date", "address",
-  "neighbourhood", "prop_type", "bedrooms", "bathrooms", "sq_ft", "size_note", "features", "parking", "laundry", "air_conditioning",
+  "neighbourhood", "prop_type", "bedrooms", "bathrooms", "basement_bedrooms", "basement_bathrooms", "sq_ft", "size_note", "features", "parking", "laundry", "air_conditioning",
   "condition", "comps", "rec_rent", "range_low", "range_high", "utilities", "time_to_lease", "target_move_in", "how_notes",
   "plan_notes", "package", "first_year_discount",
 ];
@@ -209,4 +211,13 @@ export function fromRow(r) {
   f.how_notes = (r.how_notes || []).length ? r.how_notes : f.how_notes;
   f.plan_notes = (r.plan_notes || []).length ? r.plan_notes : f.plan_notes;
   return { ...f, id: r.id, status: r.status, sent_at: r.sent_at, pdf_versions: r.pdf_versions || [] };
+}
+
+// "2 + 1" (main + basement), MLS style. Returns null when the main count is blank.
+export function plusCount(main, basement) {
+  const m = num(main);
+  const b = num(basement);
+  if (m == null) return null;
+  const f = (n) => String(n).replace(/\.0$/, "");
+  return b ? `${f(m)} + ${f(b)}` : f(m);
 }

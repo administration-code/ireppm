@@ -1,6 +1,6 @@
 import Letterhead from "@/components/Letterhead";
 import { SITE } from "@/lib/site";
-import { DISCLAIMER, compStats, num, ownerIncome, typeLabel } from "@/lib/rental-analysis";
+import { DISCLAIMER, compStats, num, ownerIncome, plusCount, typeLabel } from "@/lib/rental-analysis";
 
 // One Letter page, same letterhead and type as the Owner Statement. Blank fields print as a light grey line.
 const Blank = ({ w = 56 }) => <span className="ra-blank" style={{ width: w }} aria-label="to be filled in" />;
@@ -8,7 +8,6 @@ const has = (v) => v != null && String(v).trim() !== "";
 const val = (v, w) => (has(v) ? v : <Blank w={w} />);
 const cad = (n, dec = 0) => (n == null ? null : `$${Number(n).toLocaleString("en-CA", { minimumFractionDigits: dec, maximumFractionDigits: dec })}`);
 const money = (v, w) => (num(v) != null ? cad(num(v)) : <Blank w={w} />);
-const n1 = (v) => (num(v) == null ? null : String(num(v)).replace(/\.0$/, ""));
 const sqft = (v) => (num(v) == null ? null : Number(num(v)).toLocaleString("en-CA"));
 const longDate = (iso) => (iso ? new Date(`${String(iso).slice(0, 10)}T12:00:00`).toLocaleDateString("en-CA", { month: "long", day: "numeric", year: "numeric" }) : "");
 
@@ -17,9 +16,18 @@ export default function RentalAnalysisSheet({ a, rates, draft = false }) {
   const inc = ownerIncome(a, rates);
   const comps = (a.comps || []).filter((c) => !c.excluded);
   const fillerRows = Math.max(0, 6 - comps.length);
+  const beds = plusCount(a.bedrooms, a.basement_bedrooms);
+  const baths = plusCount(a.bathrooms, a.basement_bathrooms);
+  const inBasement = num(a.basement_bedrooms) || num(a.basement_bathrooms);
   const bedBath = (
     <>
-      {has(a.bedrooms) ? `${n1(a.bedrooms)} bed` : <><Blank w={28} /> bed</>} / {has(a.bathrooms) ? `${n1(a.bathrooms)} bath` : <><Blank w={40} /> bath</>}
+      {beds ? `${beds} bed` : <><Blank w={28} /> bed</>} / {baths ? `${baths} bath` : <><Blank w={40} /> bath</>}
+      {inBasement ? (
+        <span className="ra-label">
+          {" "}
+          (basement: {[num(a.basement_bedrooms) ? `${plusCount(a.basement_bedrooms)} bed` : "", num(a.basement_bathrooms) ? `${plusCount(a.basement_bathrooms)} bath` : ""].filter(Boolean).join(", ")})
+        </span>
+      ) : null}
     </>
   );
   const size = has(a.sq_ft) || has(a.size_note) ? [has(a.sq_ft) ? `About ${sqft(a.sq_ft)} sq ft` : "", a.size_note || ""].filter(Boolean).join(" ") : null;
@@ -141,7 +149,7 @@ export default function RentalAnalysisSheet({ a, rates, draft = false }) {
             </td>
             <td>
               <b>
-                {has(a.bedrooms) ? n1(a.bedrooms) : <Blank w={16} />}/{has(a.bathrooms) ? n1(a.bathrooms) : <Blank w={28} />}
+                {beds ? beds.replace(/ /g, "") : <Blank w={16} />}/{baths ? baths.replace(/ /g, "") : <Blank w={28} />}
               </b>
             </td>
             <td className="r">

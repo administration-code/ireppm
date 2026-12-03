@@ -125,7 +125,13 @@ export default function RentalAnalysisEditor({ id }) {
     setBusy("save");
     const sb = getBrowserClient();
     const row = toRow(f);
-    const res = f.id ? await sb.from("rental_analyses").update(row).eq("id", f.id).select("*").single() : await sb.from("rental_analyses").insert(row).select("*").single();
+    const write = (r) => (f.id ? sb.from("rental_analyses").update(r).eq("id", f.id).select("*").single() : sb.from("rental_analyses").insert(r).select("*").single());
+    let res = await write(row);
+    // Before migration 0118 there are no basement columns.
+    if (res.error && /basement_/.test(res.error.message || "")) {
+      const { basement_bedrooms, basement_bathrooms, ...rest } = row;
+      res = await write(rest);
+    }
     setBusy("");
     if (res.error) {
       setMsg({ kind: "err", text: "That didn't save. Try again." });
@@ -307,11 +313,17 @@ export default function RentalAnalysisEditor({ id }) {
                 ))}
               </select>
             </Field>
-            <Field id="ra-bd" label="Bedrooms">
+            <Field id="ra-bd" label="Bedrooms (main floors)">
               <input id="ra-bd" inputMode="decimal" value={f.bedrooms || ""} onChange={set("bedrooms")} />
             </Field>
-            <Field id="ra-ba" label="Bathrooms">
+            <Field id="ra-ba" label="Bathrooms (main floors)">
               <input id="ra-ba" inputMode="decimal" value={f.bathrooms || ""} onChange={set("bathrooms")} />
+            </Field>
+            <Field id="ra-bbd" label="Basement bedrooms (the +1)">
+              <input id="ra-bbd" inputMode="decimal" value={f.basement_bedrooms || ""} onChange={set("basement_bedrooms")} placeholder="0" />
+            </Field>
+            <Field id="ra-bba" label="Basement bathrooms (the +1)">
+              <input id="ra-bba" inputMode="decimal" value={f.basement_bathrooms || ""} onChange={set("basement_bathrooms")} placeholder="0" />
             </Field>
             <Field id="ra-sf" label="Sq ft (about)">
               <input id="ra-sf" inputMode="numeric" value={f.sq_ft || ""} onChange={set("sq_ft")} />
