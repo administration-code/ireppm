@@ -18,7 +18,7 @@ export const PACKAGES = [
 export const MAX_COMPS = 8;
 
 export const DEFAULT_HOW = [
-  "Comparables are similar homes in the area, leased or listed on MLS in the last 90 days.",
+  "Comparables are similar homes in the area, leased or listed on MLS in recent months.",
   "Adjusted for size, bathrooms, parking, laundry, finished space and condition.",
   "Leased rents are weighted above asking rents of active listings.",
   "",

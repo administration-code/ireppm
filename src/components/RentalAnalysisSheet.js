@@ -11,6 +11,21 @@ const money = (v, w) => (num(v) != null ? cad(num(v)) : <Blank w={w} />);
 const sqft = (v) => (num(v) == null ? null : Number(num(v)).toLocaleString("en-CA"));
 const longDate = (iso) => (iso ? new Date(`${String(iso).slice(0, 10)}T12:00:00`).toLocaleDateString("en-CA", { month: "long", day: "numeric", year: "numeric" }) : "");
 
+// "2026-09-29" → "Sep 29, 2026"; anything else is shown as typed.
+const ISO = /^\d{4}-\d{2}-\d{2}$/;
+const shortDay = (d) => (ISO.test(String(d || "")) ? new Date(`${d}T12:00:00`).toLocaleDateString("en-CA", { month: "short", day: "numeric", year: "numeric" }) : d || "");
+// The heading says when the comparables are from, e.g. ", Jul–Nov 2026"; nothing if the dates aren't ISO.
+function compRange(comps) {
+  const ds = comps.map((c) => String(c.date || "")).filter((d) => ISO.test(d)).sort();
+  if (!ds.length) return "";
+  const m = (d) => new Date(`${d}T12:00:00`).toLocaleDateString("en-CA", { month: "short" });
+  const y = (d) => d.slice(0, 4);
+  const a = ds[0];
+  const b = ds[ds.length - 1];
+  if (a.slice(0, 7) === b.slice(0, 7)) return `, ${m(a)} ${y(a)}`;
+  return y(a) === y(b) ? `, ${m(a)}–${m(b)} ${y(b)}` : `, ${m(a)} ${y(a)}–${m(b)} ${y(b)}`;
+}
+
 export default function RentalAnalysisSheet({ a, rates, draft = false }) {
   const stats = compStats(a.comps);
   const inc = ownerIncome(a, rates);
@@ -108,7 +123,7 @@ export default function RentalAnalysisSheet({ a, rates, draft = false }) {
         </section>
       </div>
 
-      <h2 className="ra-h2">Comparable Rentals (MLS, last 90 days)</h2>
+      <h2 className="ra-h2">Comparable Rentals (MLS{compRange(comps)})</h2>
       <table className="ra-comps">
         <thead>
           <tr>
@@ -131,7 +146,7 @@ export default function RentalAnalysisSheet({ a, rates, draft = false }) {
               <td className="r">{sqft(c.sqft) || ""}</td>
               <td className="r">{num(c.rent) != null ? cad(num(c.rent)) : ""}</td>
               <td>{c.status}</td>
-              <td className="r">{c.date}</td>
+              <td className="r">{shortDay(c.date)}</td>
               <td className="r">{c.dom}</td>
             </tr>
           ))}
