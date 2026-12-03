@@ -328,6 +328,51 @@ function TenantsPaid({ month, loading, people: everyone, who, setWho, how, setHo
     loadCredits(backFrom).then(setCredits);
   }, [backFrom, creditKey]);
   const credit = (tenancyId) => credits.groups.get(`${tenancyId}|${month}`);
+  // Who on a shared lease has paid this month (tenants who send their share separately).
+  const [paidBy, setPaidBy] = useState(new Map());
+  useEffect(() => {
+    (async () => {
+      const start = `${month}-01`;
+      const d = new Date(`${start}T12:00:00`);
+      d.setMonth(d.getMonth() - 1);
+      const { data } = await getBrowserClient()
+        .from("payments")
+        .select("tenancy_id, amount, payer_name, received_on, period")
+        .eq("status", "matched")
+        .eq("kind", "rent")
+        .gte("received_on", d.toISOString().slice(0, 10));
+      const m = new Map();
+      for (const p of data || []) {
+        const got = String(p.received_on).slice(0, 7);
+        const per = String(p.period || "").slice(0, 7);
+        if ((per && per > got ? per : got) !== month) continue;
+        if (!m.has(p.tenancy_id)) m.set(p.tenancy_id, []);
+        m.get(p.tenancy_id).push(p);
+      }
+      setPaidBy(m);
+    })();
+  }, [month, creditKey]);
+  const nameWords = (x) => String(x || "").toLowerCase().replace(/[^a-z\s'-]/g, " ").split(/\s+/).filter((w) => w.length > 1);
+  function whoPaid(p) {
+    const people = p.tenancy?.tenancy_tenants || [];
+    if (people.length < 2) return null;
+    const pays = paidBy.get(p.tenancy?.id) || [];
+    const byPerson = people.map((t) => {
+      const tw = new Set(nameWords(t.full_name));
+      const mine = pays.filter((x) => nameWords(x.payer_name).filter((w) => tw.has(w)).length >= Math.min(2, tw.size));
+      return { name: String(t.full_name || "").split(/\s+/)[0], paid: mine.reduce((n, x) => n + Number(x.amount || 0), 0) };
+    });
+    const matched = new Set();
+    for (const t of people) {
+      const tw = new Set(nameWords(t.full_name));
+      pays.forEach((x, i) => nameWords(x.payer_name).filter((w) => tw.has(w)).length >= Math.min(2, tw.size) && matched.add(i));
+    }
+    const other = pays.filter((_, i) => !matched.has(i));
+    return [
+      ...byPerson.map((b) => (b.paid > 0 ? `${b.name} paid ${money(b.paid)}` : `${b.name}: nothing yet`)),
+      ...other.map((x) => `${x.payer_name || "Someone"} paid ${money(x.amount)}`),
+    ].join(" · ");
+  }
   const earlier = [...credits.groups.values()].filter((g) => g.month < month && g.todo.length);
   const earlierByMonth = earlier.reduce((m, g) => ((m[g.month] = (m[g.month] || 0) + 1), m), {});
   const showCredit = OUTSIDE.includes(how);
@@ -358,9 +403,11 @@ function TenantsPaid({ month, loading, people: everyone, who, setWho, how, setHo
   const people = everyone
     .filter((p) => (!how ? true : how === "none" ? !methodsOf(p).length : methodsOf(p).includes(how)))
     .filter((p) => !words.length || words.every((w) => haystack(p).includes(w)));
+  const isPartly = (p) => p.behind && cents(p.c?.paid) > 0 && cents(p.monthOwing) > 0;
   const paid = people.filter((p) => !p.behind);
+  const partly = people.filter(isPartly);
   const behind = people.filter((p) => p.behind);
-  const shown = who === "paid" ? paid : who === "arrears" ? behind : people;
+  const shown = who === "paid" ? paid : who === "partly" ? partly : who === "arrears" ? behind : people;
 
   async function copy() {
     const lines = [
@@ -394,6 +441,7 @@ function TenantsPaid({ month, loading, people: everyone, who, setWho, how, setHo
           {[
             ["all", `All (${people.length})`],
             ["paid", `Paid (${paid.length})`],
+            ["partly", `Partly paid (${partly.length})`],
             ["arrears", `In arrears (${behind.length})`],
           ].map(([k, label]) => (
             <button key={k} type="button" aria-pressed={who === k} onClick={() => (setWho(k), setCopied(""))}>
@@ -432,8 +480,9 @@ function TenantsPaid({ month, loading, people: everyone, who, setWho, how, setHo
         </button>
       </div>
       <p className="small" style={{ margin: 0 }}>
-        Paid means {monthLabel(`${month}-01`)} rent is in full and nothing is owing from earlier months. In arrears means anything is owing,
-        this month or earlier (including tenants who have moved out).
+        Paid means {monthLabel(`${month}-01`)} rent is in full and nothing is owing from earlier months. Partly paid means some of this
+        month&apos;s rent is in (for example one tenant on a shared lease has paid their share). In arrears means anything is owing, this month or
+        earlier (including tenants who have moved out, and partly paid).
       </p>
       {copied ? (
         <p className="small" role="status" style={{ margin: 0 }}>
@@ -471,6 +520,8 @@ function TenantsPaid({ month, loading, people: everyone, who, setWho, how, setHo
             ? "No tenants match your search."
             : who === "arrears"
               ? "Nobody is behind."
+              : who === "partly"
+                ? "Nobody has partly paid."
               : who === "paid"
                 ? "Nobody has paid in full yet."
                 : "No tenants this month."}
@@ -495,7 +546,10 @@ function TenantsPaid({ month, loading, people: everyone, who, setWho, how, setHo
             <tbody>
               {shown.map((p) => (
                 <tr key={p.id}>
-                  <td className="addr">{p.name}</td>
+                  <td className="addr">
+                    {p.name}
+                    {whoPaid(p) ? <span className="small sub-line">{whoPaid(p)}</span> : null}
+                  </td>
                   <td>
                     {p.tenancy?.unit ? <Link href={`/admin/units/${p.tenancy.unit.id}`}>{p.address}</Link> : p.address}
                     {p.tenancy?.status === "ended" ? <span className="small"> · moved out</span> : null}
@@ -507,7 +561,9 @@ function TenantsPaid({ month, loading, people: everyone, who, setWho, how, setHo
                   <td className={`r num${cents(p.totalOwing) > 0 ? " owing" : ""}`}>{money(p.totalOwing)}</td>
                   <td>{shortDate(p.balance?.last_paid_on || p.c?.last_paid_on) || "—"}</td>
                   <td>
-                    <span className={`pill ${p.behind ? "cs-none" : "cs-full"}`}>{p.behind ? "In arrears" : "Paid"}</span>
+                    <span className={`pill ${!p.behind ? "cs-full" : isPartly(p) ? "cs-partial" : "cs-none"}`}>
+                      {!p.behind ? "Paid" : isPartly(p) ? "Partly paid" : "In arrears"}
+                    </span>
                   </td>
                   {showCredit || shown.some((x) => credit(x.tenancy?.id)?.todo.length) ? (
                     <td>
