@@ -49,7 +49,14 @@ async function send(msg) {
 async function deliver(msg) {
   if (gmailReady()) {
     try {
-      await sendViaGmail(msg);
+      try {
+        await sendViaGmail(msg);
+      } catch (first) {
+        // Gmail's "try again later" (4xx, e.g. 454 4.7.0 when many go out at once): wait and retry once.
+        if (!/\b4\d\d\b/.test(String(first?.message || first?.responseCode || ""))) throw first;
+        await new Promise((r) => setTimeout(r, 4000));
+        await sendViaGmail(msg);
+      }
       return { data: { ok: true }, error: null, provider: "gmail" };
     } catch (err) {
       console.error("[mailer] Gmail send failed:", err?.message || err);
