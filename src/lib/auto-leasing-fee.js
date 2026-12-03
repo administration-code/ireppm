@@ -89,17 +89,19 @@ export async function autoLeasingFees(sb) {
       await sb.from("invoice_lines").insert({ invoice_id: inv.id, sort: 1, category: "leasing_fee", description: `Leasing fee: ${who}, ${place}`, quantity: months, unit_price: Number(t.rent), taxable: true });
       added.push({ place, total, kind: "invoice", when, link: `/admin/invoices/${inv.id}` });
     } else {
-      let period = monthStart(when);
-      let res = await sb.from("statement_items").insert({ property_id: t.unit.property.id, period, kind: "leasing_fee", tenancy_id: t.id, description, amount: -total }).select("id").single();
+      // The tenancy's start month, or the month first and last were both in if that's later. A month
+      // with nothing left to pay moves the fee on (database trigger, 0120).
+      let period = [monthStart(t.start_date), monthStart(when)].sort().pop();
+      let res = await sb.from("statement_items").insert({ property_id: t.unit.property.id, period, kind: "leasing_fee", tenancy_id: t.id, description, amount: -total }).select("id, period").single();
       if (res.error && /lock|closed|period/i.test(res.error.message || "")) {
         period = nextMonth(period); // that month is locked: put it on the next statement
-        res = await sb.from("statement_items").insert({ property_id: t.unit.property.id, period, kind: "leasing_fee", tenancy_id: t.id, description, amount: -total }).select("id").single();
+        res = await sb.from("statement_items").insert({ property_id: t.unit.property.id, period, kind: "leasing_fee", tenancy_id: t.id, description, amount: -total }).select("id, period").single();
       }
       if (res.error) {
         console.error("[auto-leasing] statement line failed:", res.error.message);
         continue;
       }
-      added.push({ place, total, kind: "statement", when, period });
+      added.push({ place, total, kind: "statement", when, period: res.data?.period || period });
     }
   }
 

@@ -214,6 +214,8 @@ export default function OwnerStatement({ propertyId, period }) {
   }
 
   const { property, totals: t, payments, workOrders, items, payouts, newTenancies, rates, error } = state;
+  // New leasing fees and work orders move to next month only once this month has nothing left to pay (0120).
+  const fullyPaidOut = (payouts || []).length > 0 && Number(t?.to_pay || 0) <= 0.005;
   const owner = property.owner;
   const counted = payments.filter((p) => p.counts_toward_statement);
   const notCounted = payments.filter((p) => !p.counts_toward_statement);
@@ -521,10 +523,10 @@ export default function OwnerStatement({ propertyId, period }) {
         <h2 id="sec-add-item" className="sec-title">
           {editingItem ? "Edit item" : "Add a statement item"}
         </h2>
-        {payouts.length && !editingItem ? (
+        {fullyPaidOut && !editingItem ? (
           <p className="small" style={{ margin: 0 }}>
-            {monthLabel(`${period}-01`)} is already paid out. Leasing fees added now go on {monthLabel(nextPeriodStart(period))}&apos;s statement, and work
-            orders completed after the payout come off next month&apos;s payout too.
+            {monthLabel(`${period}-01`)} is fully paid out (nothing left to pay). Leasing fees added now go on {monthLabel(nextPeriodStart(period))}&apos;s
+            statement, and work orders completed from now on come off next month&apos;s payout too.
           </p>
         ) : null}
         <StatementItemForm
@@ -566,9 +568,10 @@ export default function OwnerStatement({ propertyId, period }) {
           </div>
         ) : (
           <>
-          {payouts.length ? (
+          {fullyPaidOut ? (
             <p className="small" style={{ margin: 0 }}>
-              {monthLabel(`${period}-01`)} is already paid out, so leasing fees added here go on {monthLabel(nextPeriodStart(period))}&apos;s statement.
+              {monthLabel(`${period}-01`)} is fully paid out (nothing left to pay), so leasing fees added here go on {monthLabel(nextPeriodStart(period))}
+              &apos;s statement.
             </p>
           ) : null}
           <LeasingFeeHelper
