@@ -40,7 +40,7 @@ export const num = (v) => {
 const round2 = (n) => Math.round(n * 100) / 100;
 
 export function emptyComp() {
-  return { address: "", type: "", bed: "", bath: "", sqft: "", rent: "", status: "Leased", date: "", dom: "", excluded: false };
+  return { address: "", type: "", bed: "", bath: "", sqft: "", rent: "", utilities: "", status: "Leased", date: "", dom: "", excluded: false };
 }
 
 export function compStats(comps) {
@@ -57,6 +57,8 @@ export function compStats(comps) {
     basis: leased.length ? "leased" : inc.length ? "all" : "none",
     avg: avg != null ? round2(avg) : null,
     median: median != null ? round2(median) : null,
+    min: rents.length ? rents[0] : null,
+    max: rents.length ? rents[rents.length - 1] : null,
     perSqFt: perFt.length ? round2(perFt.reduce((a, b) => a + b, 0) / perFt.length) : null,
     dom: doms.length ? Math.round(doms.reduce((a, b) => a + b, 0) / doms.length) : null,
   };
@@ -94,6 +96,7 @@ const HEADERS = {
   bath: /bath|ba\b/i,
   sqft: /sq|size|area|ft/i,
   rent: /rent|price|lease|list|sold|amount/i,
+  utilities: /utilit|heat|hydro|incl/i,
   status: /status/i,
   date: /date|leased on|listed|contract|close/i,
   dom: /dom|days/i,
@@ -129,7 +132,7 @@ export function parseComps(text) {
       if (i >= 0) map[field] = i;
     }
   } else {
-    ["address", "type", "bed", "bath", "sqft", "rent", "status", "date", "dom"].forEach((f, i) => i < columns.length && (map[f] = i));
+    ["address", "type", "bed", "bath", "sqft", "rent", "utilities", "status", "date", "dom"].forEach((f, i) => i < columns.length && (map[f] = i));
   }
   return { rows: body, columns, map };
 }

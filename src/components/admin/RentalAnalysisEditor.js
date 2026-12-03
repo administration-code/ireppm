@@ -30,6 +30,7 @@ const MAP_FIELDS = [
   ["bath", "Baths"],
   ["sqft", "Sq ft"],
   ["rent", "Rent"],
+  ["utilities", "Utilities"],
   ["status", "Status"],
   ["date", "Date"],
   ["dom", "Days on market"],
@@ -410,6 +411,7 @@ export default function RentalAnalysisEditor({ id }) {
                     <th scope="col">Bath</th>
                     <th scope="col">Sq ft</th>
                     <th scope="col">Rent</th>
+                    <th scope="col">Utilities</th>
                     <th scope="col">Status</th>
                     <th scope="col">Date</th>
                     <th scope="col">DOM</th>
@@ -424,9 +426,9 @@ export default function RentalAnalysisEditor({ id }) {
                       <td>
                         <input type="checkbox" aria-label="Include this comparable" checked={!c.excluded} onChange={(e) => setComp(i, "excluded", !e.target.checked)} />
                       </td>
-                      {["address", "type", "bed", "bath", "sqft", "rent"].map((k) => (
+                      {["address", "type", "bed", "bath", "sqft", "rent", "utilities"].map((k) => (
                         <td key={k}>
-                          <input aria-label={k} value={c[k] || ""} onChange={(e) => setComp(i, k, e.target.value)} style={{ width: k === "address" ? 200 : k === "type" ? 90 : 64 }} />
+                          <input aria-label={k} value={c[k] || ""} onChange={(e) => setComp(i, k, e.target.value)} style={{ width: k === "address" ? 200 : k === "type" || k === "utilities" ? 110 : 64 }} />
                         </td>
                       ))}
                       <td>
@@ -475,10 +477,11 @@ export default function RentalAnalysisEditor({ id }) {
           </p>
           <div className="ra-tiles">
             {[
-              [stats.basis === "all" ? "Average rent" : "Average leased rent", stats.avg != null ? cad(stats.avg) : "—"],
-              [stats.basis === "all" ? "Median rent" : "Median leased rent", stats.median != null ? cad(stats.median) : "—"],
-              ["Average rent / sq ft", stats.perSqFt != null ? `$${stats.perSqFt.toFixed(2)}` : "—"],
-              ["Average days on market", stats.dom != null ? stats.dom : "—"],
+              [stats.basis === "all" ? "Average rent" : "Average leased", stats.avg != null ? cad(stats.avg) : "—"],
+              [stats.basis === "all" ? "Median rent" : "Median leased", stats.median != null ? cad(stats.median) : "—"],
+              ["Lowest", stats.min != null ? cad(stats.min) : "—"],
+              ["Highest", stats.max != null ? cad(stats.max) : "—"],
+              stats.perSqFt != null ? ["Rent / sq ft", `$${stats.perSqFt.toFixed(2)}`] : ["Avg days on market", stats.dom != null ? stats.dom : "—"],
             ].map(([k, v]) => (
               <div key={k} className="ra-tile">
                 <span className="ra-cap">{k}</span>
@@ -493,7 +496,8 @@ export default function RentalAnalysisEditor({ id }) {
             5. Our Recommendation
           </h2>
           <p className="small" style={{ margin: 0 }}>
-            Guide: average {stats.avg != null ? cad(stats.avg) : "—"}, median {stats.median != null ? cad(stats.median) : "—"}
+            Guide: average {stats.avg != null ? cad(stats.avg) : "—"}, median {stats.median != null ? cad(stats.median) : "—"}, range{" "}
+            {stats.min != null ? `${cad(stats.min)}–${cad(stats.max)}` : "—"}
             {stats.perSqFt != null && Number(f.sq_ft) > 0 ? `, ${cad(Math.round(stats.perSqFt * Number(f.sq_ft)))} at the average rent per sq ft` : ""}. Type the final numbers.
           </p>
           <div className="form-grid">

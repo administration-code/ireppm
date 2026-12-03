@@ -1321,7 +1321,7 @@ fieldset.boxed:disabled input, fieldset.boxed:disabled select, fieldset.boxed:di
 .ra-comps .r { text-align: right; }
 .ra-comps .ra-empty td { height: 11px; padding: 2px 4px; }
 .ra-comps .ra-subject td { background: #F7F4EE; border-top: 1px solid #e3ded4; }
-.ra-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 8px 0 4px; }
+.ra-tiles { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin: 8px 0 4px; }
 .ra-tile { border: 1px solid #e3ded4; padding: 6px 8px; }
 .ra-tile p { margin: 4px 0 0; font-size: 14px; font-weight: 600; }
 .ra-list { margin: 0; padding-left: 16px; font-size: 12px; display: grid; gap: 2px; }

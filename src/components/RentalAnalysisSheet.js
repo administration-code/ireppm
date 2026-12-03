@@ -132,6 +132,7 @@ export default function RentalAnalysisSheet({ a, rates, draft = false }) {
             <th scope="col">Bed/Bath</th>
             <th scope="col" className="r">Sq ft</th>
             <th scope="col" className="r">Rent</th>
+            <th scope="col">Utilities</th>
             <th scope="col">Status</th>
             <th scope="col" className="r">Date</th>
             <th scope="col" className="r">Days on mkt</th>
@@ -145,6 +146,7 @@ export default function RentalAnalysisSheet({ a, rates, draft = false }) {
               <td>{[c.bed, c.bath].filter(has).join("/")}</td>
               <td className="r">{sqft(c.sqft) || ""}</td>
               <td className="r">{num(c.rent) != null ? cad(num(c.rent)) : ""}</td>
+              <td>{c.utilities || ""}</td>
               <td>{c.status}</td>
               <td className="r">{shortDay(c.date)}</td>
               <td className="r">{c.dom}</td>
@@ -152,7 +154,7 @@ export default function RentalAnalysisSheet({ a, rates, draft = false }) {
           ))}
           {Array.from({ length: fillerRows }).map((_, i) => (
             <tr key={`f${i}`} className="ra-empty">
-              <td colSpan={8}>&nbsp;</td>
+              <td colSpan={9}>&nbsp;</td>
             </tr>
           ))}
           <tr className="ra-subject">
@@ -173,6 +175,7 @@ export default function RentalAnalysisSheet({ a, rates, draft = false }) {
             <td className="r">
               <b>{num(a.rec_rent) != null ? cad(num(a.rec_rent)) : <Blank w={36} />}</b>
             </td>
+            <td>{has(a.utilities) ? <b>{a.utilities}</b> : null}</td>
             <td colSpan={3}>
               <b>Recommended</b>
             </td>
@@ -182,10 +185,11 @@ export default function RentalAnalysisSheet({ a, rates, draft = false }) {
 
       <div className="ra-tiles">
         {[
-          [stats.basis === "all" ? "Average rent" : "Average leased rent", stats.avg != null ? cad(stats.avg) : null],
-          [stats.basis === "all" ? "Median rent" : "Median leased rent", stats.median != null ? cad(stats.median) : null],
-          ["Average rent / sq ft", stats.perSqFt != null ? `$${stats.perSqFt.toFixed(2)}` : null],
-          ["Average days on market", stats.dom != null ? String(stats.dom) : null],
+          [stats.basis === "all" ? "Average rent" : "Average leased", stats.avg != null ? cad(stats.avg) : null],
+          [stats.basis === "all" ? "Median rent" : "Median leased", stats.median != null ? cad(stats.median) : null],
+          ["Lowest", stats.min != null ? cad(stats.min) : null],
+          ["Highest", stats.max != null ? cad(stats.max) : null],
+          stats.perSqFt != null ? ["Rent / sq ft", `$${stats.perSqFt.toFixed(2)}`] : ["Avg days on market", stats.dom != null ? String(stats.dom) : null],
         ].map(([k, v]) => (
           <div key={k} className="ra-tile">
             <span className="ra-cap">{k}</span>
