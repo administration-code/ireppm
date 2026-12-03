@@ -19,6 +19,7 @@ import {
 import RentNav, { RentHead } from "./RentNav";
 import FrontLobbyReport from "./FrontLobbyReport";
 import CreditReports from "./CreditReports";
+import PaypropCredits from "./PaypropCredits";
 
 async function loadBoard(month) {
   const sb = getBrowserClient();
@@ -306,6 +307,8 @@ export default function RentBoard() {
       </section>
 
       <CreditReports arrears={arrears} balances={state.balances} tenancies={state.tenancies} refreshKey={state.lastReported} />
+
+      <PaypropCredits tenancies={state.tenancies} />
     </div>
   );
 }
