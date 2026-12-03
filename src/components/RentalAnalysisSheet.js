@@ -72,7 +72,7 @@ export default function RentalAnalysisSheet({ a, rates, draft = false }) {
       <p className="ra-meta">
         <span className="ra-label">Prepared for</span> <b>{val(a.prepared_for_name, 90)}</b>
         <span className="ra-dot">·</span>
-        <span className="ra-label">Prepared by</span> {a.prepared_by || "Rishi Bakshi, Broker"}
+        <span className="ra-label">Prepared by</span> {a.prepared_by || "Rishi Bakshi"}
         <span className="ra-dot">·</span>
         {longDate(a.analysis_date)}
         {draft ? " (draft)" : ""}

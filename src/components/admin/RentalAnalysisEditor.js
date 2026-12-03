@@ -194,7 +194,7 @@ export default function RentalAnalysisEditor({ id }) {
         template_key: t ? "rental_analysis" : null,
         to_emails: [String(a.prepared_for_email).trim().toLowerCase()],
         subject: fill(t?.subject || "Your rental analysis for {{address}}"),
-        body: fill(t?.body || "Hi {{first_name}},\n\nAttached is our rental analysis for {{address}}.\n\nThank you,\nRishi Bakshi, Broker\nIRep Property Management"),
+        body: fill(t?.body || "Hi {{first_name}},\n\nAttached is our rental analysis for {{address}}.\n\nThank you,\nRishi Bakshi\nIRep Property Management"),
         owner_id: a.owner_id || null,
         property_id: a.property_id || null,
         lead_id: a.inquiry_id || null,

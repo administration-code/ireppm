@@ -153,7 +153,7 @@ export function blankAnalysis(prefill = {}) {
   return {
     prepared_for_name: "",
     prepared_for_email: "",
-    prepared_by: "Rishi Bakshi, Broker",
+    prepared_by: "Rishi Bakshi",
     analysis_date: today,
     address: "",
     neighbourhood: "",
@@ -205,7 +205,7 @@ export function toRow(f) {
   }
   if (row.first_year_discount == null) row.first_year_discount = 0;
   if (!row.package) row.package = "standard";
-  if (!row.prepared_by) row.prepared_by = "Rishi Bakshi, Broker";
+  if (!row.prepared_by) row.prepared_by = "Rishi Bakshi";
   return row;
 }
 export function fromRow(r) {
