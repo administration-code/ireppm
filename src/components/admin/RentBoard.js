@@ -444,8 +444,8 @@ function TenantsPaid({ month, loading, people: everyone, who, setWho, how, setHo
         <p className="small" style={{ margin: 0 }}>Run migration 0116 to tick off PayProp credit notes here.</p>
       ) : showCredit ? (
         <p className="small" style={{ margin: 0 }}>
-          The PayProp column is for tenants set up in PayProp who paid another way: once you&apos;ve issued the credit note in PayProp, click Credit
-          Note Done.
+          The PayProp column is for tenants who paid outside PayProp: once you&apos;ve issued the credit note in PayProp, click Credit Note Done (or
+          Not needed if they aren&apos;t in PayProp).
         </p>
       ) : null}
       {earlier.length ? (

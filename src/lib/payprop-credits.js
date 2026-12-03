@@ -2,7 +2,7 @@
 
 import { getBrowserClient } from "@/lib/supabase";
 
-// Rent paid outside PayProp (e-Transfer, cash, direct deposit) by tenants set up in PayProp: PayProp still
+// Rent paid outside PayProp (e-Transfer, cash, direct deposit) by tenants on managed properties: PayProp still
 // shows it owing until a credit note is issued there. Grouped by tenancy and rent month (same month rule
 // as the Rent page: the later of the payment's period and the month it arrived).
 export const OUTSIDE = ["etransfer", "cash", "direct_deposit"];
@@ -22,15 +22,17 @@ export async function loadCredits(fromMonth) {
     .in("method", OUTSIDE)
     .gte("received_on", `${fromMonth}-01`);
   if (error) return { off: true, groups: new Map() };
+  // Every rent-collecting tenancy on a managed (not leasing-only) property: almost all are in PayProp,
+  // and "Not needed" covers the few that aren't.
   const ids = [...new Set((data || []).map((p) => p.tenancy_id))];
-  const [{ data: letters }, { data: ten }, { data: pp }] = await Promise.all([
-    ids.length ? sb.from("payprop_letters").select("tenancy_id").in("tenancy_id", ids) : { data: [] },
-    ids.length ? sb.from("tenancies").select("id, payprop_letter_path, unit:units(property_id)").in("id", ids) : { data: [] },
-    sb.from("payprop_properties").select("property_id").not("property_id", "is", null),
-  ]);
-  const ppProps = new Set((pp || []).map((p) => p.property_id));
-  const onPP = new Set((letters || []).map((l) => l.tenancy_id));
-  for (const t of ten || []) if (t.payprop_letter_path || ppProps.has(t.unit?.property_id)) onPP.add(t.id);
+  const { data: ten } = ids.length
+    ? await sb.from("tenancies").select("id, collects_rent, unit:units(management_type, property:properties(management_package))").in("id", ids)
+    : { data: [] };
+  const onPP = new Set(
+    (ten || [])
+      .filter((t) => t.collects_rent !== false && t.unit?.management_type !== "leasing_only" && t.unit?.property?.management_package !== "leasing_only")
+      .map((t) => t.id)
+  );
   const groups = new Map(); // "tenancyId|YYYY-MM" → { tenancy_id, month, payments, done, todo }
   for (const p of data || []) {
     if (!onPP.has(p.tenancy_id)) continue;
