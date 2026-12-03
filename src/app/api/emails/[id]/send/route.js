@@ -31,6 +31,14 @@ export async function POST(request, { params }) {
     .split(/\n{2,}/)
     .map((p) => `<p style="margin:0 0 12px;white-space:pre-line">${escapeHtml(p)}</p>`)
     .join("")}</div>`;
+  // Files attached in storage (e.g. a rental analysis PDF), only from our own private buckets.
+  const attachments = [];
+  for (const a of Array.isArray(d.attachments) ? d.attachments : []) {
+    if (!["rental-analyses"].includes(a?.bucket) || !a?.path) continue;
+    const { data: file, error: dlErr } = await sb.storage.from(a.bucket).download(a.path);
+    if (dlErr || !file) return NextResponse.json({ error: `The attachment ${a.name || ""} couldn't be loaded. Nothing was sent.` }, { status: 500 });
+    attachments.push({ filename: a.name || a.path.split("/").pop(), content: Buffer.from(await file.arrayBuffer()), contentType: "application/pdf" });
+  }
   const { error } = await mailer().emails.send({
     from: FROM,
     to,
@@ -41,10 +49,13 @@ export async function POST(request, { params }) {
     text: d.body,
     // Lets the mailbox feed link Gmail's copy to the timeline entry below.
     headers: { "X-IRep-Draft": d.id },
+    ...(attachments.length ? { attachments } : {}),
   });
   if (error) return NextResponse.json({ error: "The email didn't send. Nothing was changed." }, { status: 502 });
   await sb.from("email_drafts").update({ status: "sent", sent_at: new Date().toISOString(), sent_by: staff.id }).eq("id", id);
   await logSentEmail(sb, d, to).catch((err) => console.error("[emails] timeline log failed:", err?.message || err));
+  if (d.rental_analysis_id)
+    await sb.from("rental_analyses").update({ status: "sent", sent_at: new Date().toISOString() }).eq("id", d.rental_analysis_id).then(() => null, () => null);
   if (d.task_id) await sb.from("staff_tasks").update({ status: "done", done_at: new Date().toISOString(), done_by: staff.id }).eq("id", d.task_id);
   return NextResponse.json({ sent: true, to });
 }

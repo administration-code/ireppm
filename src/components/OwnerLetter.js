@@ -7,7 +7,7 @@ import { PAYOUT_METHOD_LABEL, signedMoney } from "@/lib/payouts";
 import { CHARGE_TO, STATUS as WORK_STATUS } from "@/lib/maintenance";
 import { NOTICE_STATUS, amountLabel, effectiveLabel, noticeName } from "@/lib/notices";
 import { letterProperties, letterTotals } from "@/lib/letters";
-import { IRepMark } from "@/components/Brand";
+import Letterhead from "@/components/Letterhead";
 
 const list = (v) => (Array.isArray(v) ? v : []);
 const nonZero = (v) => cents(v) !== 0;
@@ -291,24 +291,7 @@ export default function OwnerLetter({ letter, invoiceHref }) {
 
   return (
     <article className="receipt letter" aria-label="Monthly property statement">
-      <header className="receipt-head">
-        <div className="receipt-brand">
-          <IRepMark />
-          <span className="wm">
-            <b>IREP</b>
-            <i>PROPERTY MANAGEMENT</i>
-          </span>
-        </div>
-        <address className="receipt-office">
-          {SITE.name}
-          <br />
-          {SITE.address}
-          <br />
-          {SITE.phone}
-          <br />
-          {SITE.email}
-        </address>
-      </header>
+      <Letterhead />
 
       <div className="letter-meta">
         <p>{letterDate(letter)}</p>

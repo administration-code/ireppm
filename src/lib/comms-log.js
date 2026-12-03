@@ -23,6 +23,8 @@ export async function logSentEmail(sb, draft, to) {
     if (data) link = { party_kind: "tenant", tenancy_id: data.id, unit_id: data.unit_id, property_id: data.unit?.property_id || null };
   } else if (draft.owner_id && party.owner_id !== draft.owner_id) link = { party_kind: "landlord", owner_id: draft.owner_id };
   if (draft.property_id) link.property_id = draft.property_id;
+  // A landlord lead (inquiry) who isn't an owner yet.
+  if (draft.lead_id && !party.owner_id && !link.owner_id) link = { ...link, party_kind: "lead", lead_id: draft.lead_id };
   const now = new Date().toISOString();
   const row = {
     message_id: `portal-${draft.id}`,

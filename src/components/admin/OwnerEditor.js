@@ -6,6 +6,7 @@ import { getBrowserClient } from "@/lib/supabase";
 import { OWNER_FIELDS, propertyTitle } from "@/lib/admin-properties";
 import OwnerForm from "./OwnerForm";
 import ArchiveControl from "./ArchiveControl";
+import RentalAnalysesList from "./RentalAnalysesList";
 
 export default function OwnerEditor({ id }) {
   const [state, setState] = useState({ loading: true, owner: null, error: "" });
@@ -80,6 +81,8 @@ export default function OwnerEditor({ id }) {
           <p className="small">No properties yet. Choose this owner on a property&apos;s form to link it.</p>
         )}
       </section>
+
+      <RentalAnalysesList compact ownerId={owner.id} />
     </div>
   );
 }

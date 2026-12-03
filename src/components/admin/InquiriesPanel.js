@@ -6,6 +6,7 @@ import Communications from "@/components/admin/comms/Communications";
 import DeleteRecord from "@/components/admin/DeleteRecord";
 import { deleteLeasingRecord } from "@/lib/delete-records";
 import { INQUIRY_STATUS, prettyDateTime, updateRow } from "@/lib/admin-requests";
+import Link from "next/link";
 
 function InquiryItem({ inquiry, onChange, onRemove }) {
   const [saving, setSaving] = useState(false);
@@ -70,6 +71,9 @@ function InquiryItem({ inquiry, onChange, onRemove }) {
         <button type="button" className="link-btn small" onClick={() => setShowEmails(!showEmails)}>
           {showEmails ? "Hide Emails" : "Show Emails"}
         </button>
+        <Link className="btn ghost sm" href={`/admin/rental-analyses/new?inquiry=${inquiry.id}`}>
+          Rental Analysis
+        </Link>
         {error ? (
           <span className="small err" role="alert">
             {error}

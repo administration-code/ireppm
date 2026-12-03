@@ -16,6 +16,7 @@ import PropertySummary from "./PropertySummary";
 import UnitCard from "./UnitCard";
 import UnitForm from "./UnitForm";
 import ArchiveControl from "./ArchiveControl";
+import RentalAnalysesList from "./RentalAnalysesList";
 
 const UNIT_SELECT = `${UNIT_FIELDS}, tenancies(id, status, rent, start_date, tenancy_tenants(full_name, is_primary, created_at))`;
 
@@ -166,6 +167,8 @@ export default function PropertyEditor({ id, initialOwnerId }) {
           </div>
         ) : null}
       </section>
+
+      <RentalAnalysesList compact propertyId={property.id} />
     </div>
   );
 }

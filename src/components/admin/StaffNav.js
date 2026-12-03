@@ -80,6 +80,7 @@ export const NAV_GROUPS = [
       { key: "invites", label: "Portal Invitations", href: "/admin/invites" },
       { key: "contract-signatures", label: "Contract Signatures", href: "/admin/signatures?for=landlords" },
       { key: "letters", label: "Landlord Letters", href: "/admin/letters" },
+      { key: "rental-analyses", label: "Rental Analyses", href: "/admin/rental-analyses" },
     ],
   },
   { key: "signatures", label: "Signatures", href: "/admin/signatures", count: "awaitingSignatures", note: "awaiting signature" },

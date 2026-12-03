@@ -58,6 +58,11 @@ export default function DraftEditor({ id }) {
   if (d === false) return <div className="warnbox">This draft wasn&apos;t found.</div>;
   const locked = d.status !== "draft";
 
+  async function openAttachment(a) {
+    const { data } = await getBrowserClient().storage.from(a.bucket).createSignedUrl(a.path, 300);
+    if (data?.signedUrl) window.open(data.signedUrl, "_blank", "noopener");
+  }
+
   return (
     <div className="stack" style={{ gap: 20 }}>
       <EmailTabs
@@ -81,6 +86,21 @@ export default function DraftEditor({ id }) {
           <label htmlFor="de-body">Message</label>
           <textarea id="de-body" rows={16} value={f.body} onChange={(e) => setF((s) => ({ ...s, body: e.target.value }))} />
         </div>
+        {(d.attachments || []).length ? (
+          <div className="stack" style={{ gap: 4 }}>
+            <span className="small">Attached</span>
+            {(d.attachments || []).map((a) => (
+              <button key={a.path} type="button" className="link-btn" style={{ textAlign: "left" }} onClick={() => openAttachment(a)}>
+                📎 {a.name}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        {d.rental_analysis_id ? (
+          <Link className="small" href={`/admin/rental-analyses/${d.rental_analysis_id}`}>
+            Open the rental analysis
+          </Link>
+        ) : null}
       </fieldset>
       {msg.text ? <div className={msg.kind === "err" ? "warnbox" : "okbox"}>{msg.text}</div> : null}
       {!locked ? (
