@@ -20,6 +20,7 @@ export default function PaypropCredits({ tenancies = [], refreshKey }) {
     return d.toISOString().slice(0, 10);
   });
   const [showDone, setShowDone] = useState(false);
+  const [sort, setSort] = useState("date");
   const [notes, setNotes] = useState({});
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState("");
@@ -74,7 +75,15 @@ export default function PaypropCredits({ tenancies = [], refreshKey }) {
     load();
   }
 
-  const list = (rows?.list || []).filter(inPayProp);
+  const nameOf = (p) => (byId[p.tenancy_id] ? primaryTenant(byId[p.tenancy_id]) : "");
+  const placeOf = (p) => (byId[p.tenancy_id] ? tenancyAddress(byId[p.tenancy_id]) : "");
+  const cmp = {
+    date: (a, b) => String(b.received_on).localeCompare(String(a.received_on)),
+    name: (a, b) => nameOf(a).localeCompare(nameOf(b)) || String(b.received_on).localeCompare(String(a.received_on)),
+    property: (a, b) =>
+      placeOf(a).localeCompare(placeOf(b), "en", { numeric: true }) || String(b.received_on).localeCompare(String(a.received_on)),
+  }[sort];
+  const list = (rows?.list || []).filter(inPayProp).sort(cmp);
   const todo = list.filter((p) => !p.payprop_credit);
   const done = list.filter((p) => p.payprop_credit);
   const total = todo.reduce((n, p) => n + Number(p.amount || 0), 0);
@@ -96,6 +105,17 @@ export default function PaypropCredits({ tenancies = [], refreshKey }) {
           </b>{" "}
           · {done.length} done
         </p>
+        <div className="seg" role="group" aria-label="Sort by">
+          {[
+            ["date", "By Date"],
+            ["name", "By Name"],
+            ["property", "By Property"],
+          ].map(([k, l]) => (
+            <button key={k} type="button" aria-pressed={sort === k} onClick={() => setSort(k)}>
+              {l}
+            </button>
+          ))}
+        </div>
         <label className="small" style={{ display: "flex", gap: 6, alignItems: "center" }}>
           Paid since
           <input type="date" value={since} onChange={(e) => e.target.value && setSince(e.target.value)} />
