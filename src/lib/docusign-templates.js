@@ -724,6 +724,10 @@ const PM_ANCHORS = {
   // before "Manager initials". Boxes are half size (scaleValue 0.5, about 18pt wide), 18pt apart.
   ownerInitialsStep: 18,
   ownerInitialsScale: "0.5",
+  // Only two boxes fit on the blank before "Manager initials", so Owners 3-6 go on a second line just
+  // below, starting under Owner 1's box.
+  ownerInitialsPerLine: 2,
+  ownerInitialsLineGap: 16,
   corporation: { text: "Where the Landlord is a corporation", x: -22, y: -3 }, // signature page, under the signatures
   multipleOwners: { text: "Where the Property has more than one owner", x: -22, y: -3 },
   // Schedule A, Part 2: the box beside each optional service, by add-on key.
@@ -824,9 +828,13 @@ export function pmContractTabs(owners, { corporation, addons = [], contract = nu
     anchorIgnoreIfNotPresent: "true", anchorCaseSensitive: "true", anchorMatchWholeWord: "false",
   });
   const initials = (label, where, scaleValue = "1") => ({ ...where, tabLabel: `${label} Initials`, name: "InitialHere", optional: "false", scaleValue });
-  // Owner n (0 = the Authorized Signatory) sits n steps to the right of the first box, all on the label line.
-  const ownerInitials = (label, n) =>
-    initials(label, anchor(PM_ANCHORS.landlordInitials, PM_ANCHORS.landlordInitials.x + n * PM_ANCHORS.ownerInitialsStep, PM_ANCHORS.landlordInitials.y), PM_ANCHORS.ownerInitialsScale);
+  // Owner n (0 = the Authorized Signatory): Owners 1-2 side by side on the label line, Owners 3-6 on the line below.
+  const ownerInitials = (label, n) => {
+    const a = PM_ANCHORS;
+    const line = n < a.ownerInitialsPerLine ? 0 : 1;
+    const slot = line ? n - a.ownerInitialsPerLine : n;
+    return initials(label, anchor(a.landlordInitials, a.landlordInitials.x + slot * a.ownerInitialsStep, a.landlordInitials.y + line * a.ownerInitialsLineGap), a.ownerInitialsScale);
+  };
   const phoneText = (label, value, text) => ({
     ...anchor({ text, ...PM_PHONE }), documentId: "1", tabLabel: label, value: str(value), width: "84", height: "14", required: "false", locked: "false",
     font: "helvetica", fontSize: "size9", fontColor: "black",
