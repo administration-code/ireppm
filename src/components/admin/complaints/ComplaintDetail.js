@@ -19,6 +19,7 @@ import {
   dayText,
   draftComplaintEmail,
   loadRepeatUnits,
+  notifyChuck,
   openComplaintFile,
   removeComplaintFile,
   saveComplaint,
@@ -40,6 +41,7 @@ export default function ComplaintDetail({ id }) {
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
+  const [note, setNote] = useState("");
   const [busy, setBusy] = useState("");
   const [u, setU] = useState({ happened_on: today(), by_name: "", body: "", kind: "follow_up" });
 
@@ -73,8 +75,20 @@ export default function ComplaintDetail({ id }) {
     if (!err && field === "assignee") await addUpdate(c.id, { kind: "status", body: value ? `Assigned to ${ASSIGNEES[value]}` : "Unassigned" });
     if (!err && field === "severity") await addUpdate(c.id, { kind: "status", body: `Severity: ${value === "urgent" ? "Urgent" : "Normal"}` });
     if (!err && field === "share_with_landlord") await addUpdate(c.id, { kind: "status", body: value ? "Shared with the landlord" : "No longer shared with the landlord" });
+    if (!err && field === "assignee" && value === "chuck") {
+      const n = await notifyChuck(c.id);
+      setNote(n.error || n.message);
+    }
     setBusy("");
     if (err) return setMsg(err);
+    load();
+  }
+
+  async function pingChuck() {
+    setBusy("notify");
+    const n = await notifyChuck(c.id);
+    setBusy("");
+    setNote(n.error || n.message);
     load();
   }
 
@@ -242,6 +256,17 @@ export default function ComplaintDetail({ id }) {
             </select>
           </div>
         </div>
+        {c.assignee === "chuck" ? (
+          <div className="row small" style={{ gap: 10 }}>
+            <span>
+              {c.chuck_notified_at ? `Chuck was notified ${when(c.chuck_notified_at)}. He sees it in his Agent Portal and can add follow-ups.` : "Chuck hasn't been notified yet."}
+            </span>
+            <button type="button" className="btn ghost sm" onClick={pingChuck} disabled={busy === "notify" || !["open", "in_progress", "escalated"].includes(c.status)}>
+              {busy === "notify" ? "Sending…" : c.chuck_notified_at ? "Notify Chuck Again" : "Notify Chuck"}
+            </button>
+          </div>
+        ) : null}
+        {note ? <p className="small" role="status" style={{ margin: 0 }}>{note}</p> : null}
         <label className="consent">
           <input type="checkbox" checked={Boolean(c.share_with_landlord)} disabled={busy === "share_with_landlord"} onChange={(e) => quick("share_with_landlord", e.target.checked)} />
           <span className="small">

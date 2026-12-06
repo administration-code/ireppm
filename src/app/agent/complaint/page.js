@@ -1,6 +1,6 @@
 import AgentComplaint from "@/components/agent/AgentComplaint";
 
-export const metadata = { title: "Log a Complaint", robots: { index: false, follow: false } };
+export const metadata = { title: "Complaints", robots: { index: false, follow: false } };
 
 export default function AgentComplaintPage() {
   return (

@@ -167,7 +167,7 @@ export default function AgentPortal() {
             Lawn and Snow
           </Link>
           <Link className="btn primary sm" href="/agent/complaint">
-            Log a Complaint
+            Complaints
           </Link>
           <Link className="btn ghost sm" href="/agent/pay">
             Your pay and tax statement

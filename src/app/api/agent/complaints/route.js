@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
+import { OPEN, assignedToChuck, followUpAlert, loadForChuck } from "@/lib/complaint-chuck";
+import { chuckPartnerId } from "@/lib/push";
 import { PORTAL_CATEGORIES, SUBJECT_KINDS, clip, complaintAlert, currentTenancy, isUrgent, ownPhotos } from "@/lib/complaint-intake";
 
 export const runtime = "nodejs";
@@ -52,7 +54,9 @@ export async function GET(request) {
       .order("received_at", { ascending: false })
       .limit(30),
   ]);
+  const isChuck = (await chuckPartnerId(sb)) === partner.id;
   return NextResponse.json({
+    assigned: isChuck ? await assignedToChuck(sb) : [],
     properties,
     mine: (mine || []).map((c) => ({ id: c.id, received_at: c.received_at, category: c.category, status: c.status, where: [c.property?.address, helperUnit(c.unit?.label) ? "" : c.unit?.label].filter(Boolean).join(", ") })),
   });
@@ -69,6 +73,23 @@ export async function POST(request) {
   } catch {
     return NextResponse.json({ error: "Invalid request." }, { status: 400 });
   }
+  // Chuck adds what he did on a complaint assigned to him.
+  if (body?.action === "follow_up") {
+    if ((await chuckPartnerId(sb)) !== partner.id) return NextResponse.json({ error: "Only complaints assigned to you." }, { status: 403 });
+    const c = UUID.test(String(body?.complaint_id || "")) ? await loadForChuck(sb, body.complaint_id) : null;
+    if (!c || c.assignee !== "chuck" || !OPEN.includes(c.status)) return NextResponse.json({ error: "That complaint isn't assigned to you any more." }, { status: 403 });
+    const text = clip(body?.text, 2000);
+    if (!text) return NextResponse.json({ error: "Write what you did." }, { status: 400 });
+    const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Toronto" });
+    const on = /^\d{4}-\d{2}-\d{2}$/.test(String(body?.on || "")) && body.on <= today ? body.on : today;
+    const { error } = await sb.from("complaint_updates").insert({ complaint_id: c.id, happened_on: on, by_name: "Chuck", kind: "follow_up", body: text, created_by: partner.userId });
+    if (error) return NextResponse.json({ error: "That didn't save. Try again." }, { status: 500 });
+    if (c.status === "open") await sb.from("complaints").update({ status: "in_progress" }).eq("id", c.id);
+    const where = [c.unit?.property?.address || c.property?.address, c.unit?.label && !helperUnit(c.unit.label) ? c.unit.label : ""].filter(Boolean).join(", ");
+    await followUpAlert(c.id, where, `Chuck added a follow-up:\n\n${text}`);
+    return NextResponse.json({ ok: true });
+  }
+
   const props = await assignedProperties(sb, partner.id);
   const property = props.find((p) => p.id === body?.property_id);
   if (!property) return NextResponse.json({ error: "Choose one of your properties." }, { status: 400 });

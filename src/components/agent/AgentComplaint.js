@@ -60,7 +60,7 @@ export default function AgentComplaint() {
   if (!user)
     return (
       <div className="empty">
-        <h1>Log a Complaint</h1>
+        <h1>Complaints</h1>
         <button type="button" className="btn primary" onClick={() => openSignIn("/agent/complaint")}>
           Sign in
         </button>
@@ -112,7 +112,11 @@ export default function AgentComplaint() {
         <Link className="back" href="/agent">
           ← Agent Portal
         </Link>
-        <h1 className="admin-title">Log a Complaint</h1>
+        <h1 className="admin-title">Complaints</h1>
+      </div>
+      <Assigned list={d.assigned || []} onSaved={load} />
+      <div style={{ display: "grid", gap: 6 }}>
+        <h2 className="sec-title" style={{ margin: 0 }}>Log a Complaint</h2>
         <p className="small" style={{ margin: 0 }}>
           A complaint you heard about or saw yourself: noise, behaviour, threats, safety, a landlord problem, anything that isn&apos;t a repair. It goes straight to the office.
         </p>
@@ -180,6 +184,84 @@ export default function AgentComplaint() {
           </ul>
         </section>
       ) : null}
+    </div>
+  );
+}
+
+// Complaints the office assigned to Chuck: what happened, who's involved, and what's been done.
+function Assigned({ list, onSaved }) {
+  if (!list.length) return null;
+  return (
+    <section className="stack" style={{ gap: 12 }} aria-labelledby="ac-assigned">
+      <h2 id="ac-assigned" className="sec-title" style={{ margin: 0 }}>
+        Assigned to You ({list.length})
+      </h2>
+      <p className="small" style={{ margin: 0 }}>
+        Don&apos;t tell the tenant it&apos;s about who made the complaint. After you speak to them, add what you did.
+      </p>
+      {list.map((c) => (
+        <AssignedCard key={c.id} c={c} onSaved={onSaved} />
+      ))}
+    </section>
+  );
+}
+
+function AssignedCard({ c, onSaved }) {
+  const [text, setText] = useState("");
+  const [on, setOn] = useState(() => new Date().toLocaleDateString("en-CA", { timeZone: "America/Toronto" }));
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  async function save(e) {
+    e.preventDefault();
+    setMsg("");
+    if (!text.trim()) return setMsg("Write what you did.");
+    setBusy(true);
+    const json = await call("POST", { action: "follow_up", complaint_id: c.id, text, on });
+    setBusy(false);
+    if (json.error) return setMsg(json.error);
+    setText("");
+    onSaved();
+  }
+  return (
+    <div className={`boxed stack${c.urgent ? " attention" : ""}`} style={{ gap: 10 }}>
+      <div className="req-top">
+        <b>
+          {CATEGORIES[c.category] || "Complaint"}: {c.where}
+        </b>
+        <span className="row" style={{ gap: 6 }}>
+          {c.urgent ? <span className="pill cmp-urgent">Urgent</span> : null}
+          <span className="pill sub">{STATUS[c.status] || c.status}</span>
+        </span>
+      </div>
+      <span className="small">
+        Received {shortDate(String(c.received_at).slice(0, 10))} · From {c.from} · About {c.about}
+      </span>
+      <p className="small" style={{ margin: 0, whiteSpace: "pre-wrap" }}>
+        {c.description}
+      </p>
+      {c.updates.length ? (
+        <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
+          {c.updates.map((u, i) => (
+            <li key={i}>
+              {shortDate(u.on)}
+              {u.by ? ` · ${u.by}` : ""}: {u.text}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <form className="stack" style={{ gap: 8 }} onSubmit={save}>
+        <div className="field">
+          <label htmlFor={`fu-${c.id}`}>What you did</label>
+          <textarea id={`fu-${c.id}`} rows={3} value={text} onChange={(e) => setText(e.target.value)} placeholder="e.g. Spoke to Zaza and Ibrahim about coming upstairs" />
+        </div>
+        <div className="row">
+          <input type="date" aria-label="Date" value={on} onChange={(e) => setOn(e.target.value)} />
+          <button type="submit" className="btn primary sm" disabled={busy}>
+            {busy ? "Saving…" : "Add What I Did"}
+          </button>
+        </div>
+        {msg ? <p className="err" role="alert">{msg}</p> : null}
+      </form>
     </div>
   );
 }

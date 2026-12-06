@@ -237,3 +237,17 @@ export function emailText(e) {
   const cut = body.search(/\n\s*On .{5,120} wrote:|\n-{2,}\s*Original Message|\n>/);
   return (cut > 0 ? body.slice(0, cut) : body).replace(/\r/g, "").replace(/\n{3,}/g, "\n\n").trim().slice(0, 4000);
 }
+
+// Phone notification and email to Chuck about a complaint assigned to him (migration 0123).
+export async function notifyChuck(id) {
+  const { data } = await getBrowserClient().auth.getSession();
+  const res = await fetch("/api/admin/complaints/notify", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${data?.session?.access_token || ""}` },
+    body: JSON.stringify({ id }),
+  }).catch(() => null);
+  const json = res ? await res.json().catch(() => ({})) : {};
+  if (!res?.ok) return { error: json.error || "Chuck couldn't be notified. Try Notify Chuck again." };
+  const how = [json.push ? "a phone notification" : "", json.email ? "an email" : ""].filter(Boolean);
+  return { message: how.length ? `Chuck was sent ${how.join(" and ")}.` : "Chuck couldn't be reached (no phone notifications or email set up)." };
+}

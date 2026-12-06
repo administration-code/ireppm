@@ -16,6 +16,7 @@ import {
   emailText,
   fromLocalInput,
   toLocalInput,
+  notifyChuck,
   uploadComplaintFiles,
   when,
 } from "@/lib/complaints";
@@ -159,6 +160,7 @@ export default function ComplaintForm({ complaint = null, prefill = {}, onSaved,
       setBusy(false);
       if (error) return setMsg(error.message);
       refreshStaffCounts();
+      if (row.assignee === "chuck" && complaint.assignee !== "chuck") await notifyChuck(complaint.id);
       return onSaved?.();
     }
     row.attachments = emailFiles.map((a) => ({ bucket: "maintenance-photos", path: a.path, name: a.name, type: a.type || "", from_email: true }));
@@ -171,6 +173,7 @@ export default function ComplaintForm({ complaint = null, prefill = {}, onSaved,
       const up = await uploadComplaintFiles(data, files);
       if (up.error) setMsg(`Saved, but ${up.error}`);
     }
+    if (row.assignee === "chuck") await notifyChuck(data.id);
     refreshStaffCounts();
     router.push(`/admin/complaints/${data.id}`);
   }
