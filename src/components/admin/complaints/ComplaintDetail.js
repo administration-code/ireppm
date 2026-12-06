@@ -13,6 +13,7 @@ import {
   REPEAT_DAYS,
   STATUSES,
   UPDATE_KINDS,
+  VIA,
   aboutText,
   addUpdate,
   dayText,
@@ -140,6 +141,7 @@ export default function ComplaintDetail({ id }) {
             </h1>
             <span className="small">
               Received {when(c.received_at)} by {CHANNELS[c.channel]?.toLowerCase()}
+              {VIA[c.submitted_via] ? ` · ${c.submitted_via === "tenant_portal" ? "sent from the tenant portal" : "logged by Chuck in the Agent Portal"}` : ""}
               {c.inbound_email_id ? (
                 <>
                   {" · "}

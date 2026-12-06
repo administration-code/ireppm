@@ -10,6 +10,7 @@ import {
   OPEN_STATUSES,
   REPEAT_DAYS,
   STATUSES,
+  VIA,
   aboutText,
   repeatUnits,
   when,
@@ -29,6 +30,7 @@ export function ComplaintRow({ c, repeat, role }) {
           </b>
         </Link>
         <span className="row" style={{ gap: 6 }}>
+          {VIA[c.submitted_via] ? <span className="pill sub">{VIA[c.submitted_via]}</span> : null}
           {c.severity === "urgent" ? <span className="pill cmp-urgent">Urgent</span> : null}
           {repeat ? <span className="pill cmp-repeat" title={`${repeat} complaints about this unit in ${REPEAT_DAYS} days`}>Repeat</span> : null}
           <span className={`pill cmp-${c.status}`}>{STATUSES[c.status]}</span>

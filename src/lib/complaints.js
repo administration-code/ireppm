@@ -39,7 +39,8 @@ export const STATUSES = {
 };
 export const OPEN_STATUSES = ["open", "in_progress", "escalated"];
 export const ASSIGNEES = { rosie: "Rosie", rishi: "Rishi", chuck: "Chuck" };
-export const CHANNELS = { email: "Email", phone: "Phone", text: "Text", in_person: "In person" };
+export const CHANNELS = { email: "Email", phone: "Phone", text: "Text", in_person: "In person", portal: "Portal" };
+export const VIA = { tenant_portal: "Tenant portal", agent_portal: "Logged by Chuck" };
 export const COMPLAINANT_KINDS = { tenant: "A tenant", neighbour: "A neighbour", landlord: "The landlord", other: "Someone else" };
 export const SUBJECT_KINDS = { tenant: "Another tenant or unit", neighbour: "A neighbour", landlord: "The landlord", staff: "IRep staff", other: "Other" };
 export const UPDATE_KINDS = { follow_up: "Follow-up", note: "Internal note", email: "Email", status: "Status" };

@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { getBrowserClient } from "@/lib/supabase";
 import { SITE } from "@/lib/site";
 import MovingOut from "@/components/MovingOut";
+import TenantComplaints from "@/components/tenant/TenantComplaints";
 import { GettingStarted, InsuranceCard, LeaseEndCard, PayRentCard } from "@/components/tenant/TenantCards";
 import { ComingUp, FixCheck, MyDetails, MyDocuments, MyPayments, WhoToCall, loadPortal } from "@/components/tenant/TenantExtras";
 import {
@@ -157,6 +158,8 @@ export default function MyHome({ user }) {
           <p className="small">No maintenance requests yet.</p>
         )}
       </div>
+
+      <TenantComplaints user={user} />
 
       <MyDocuments documents={portal.documents} multi={homes.length > 1} />
       <MyDetails homes={portal.homes} onSaved={load} />
