@@ -1,5 +1,6 @@
 "use client";
 
+import ComplaintsPanel from "@/components/admin/complaints/ComplaintsPanel";
 import Communications from "@/components/admin/comms/Communications";
 import SensitiveDocs from "@/components/admin/SensitiveDocs";
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
@@ -460,6 +461,8 @@ function TenantPanel({ person, all, tenancies, onChanged, onRemoved }) {
       </div>
 
       {t ? <SensitiveDocs tenancyId={t.id} /> : null}
+
+      {t ? <ComplaintsPanel tenancyId={t.id} title="Complaints" /> : null}
 
       {t ? (
         <details>

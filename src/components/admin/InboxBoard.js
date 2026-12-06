@@ -163,6 +163,13 @@ export default function InboxBoard() {
                 ) : null}
               </span>
               {r.summary ? <p className="small" style={{ margin: "4px 0" }}>{r.summary}</p> : null}
+              {r.direction !== "out" && (tab !== "new" || term) ? (
+                <div className="req-actions">
+                  <Link className="link-btn small" href={`/admin/complaints/new?email=${r.id}`}>
+                    Log as Complaint
+                  </Link>
+                </div>
+              ) : null}
               {tab === "new" && !term ? (
                 <div className="req-actions">
                   <button type="button" className="btn ghost sm" onClick={() => mark(r.id, "handled")}>
@@ -171,6 +178,9 @@ export default function InboxBoard() {
                   <button type="button" className="link-btn small" onClick={() => mark(r.id, "ignored")}>
                     Ignore
                   </button>
+                  <Link className="link-btn small" href={`/admin/complaints/new?email=${r.id}`}>
+                    Log as Complaint
+                  </Link>
                 </div>
               ) : null}
             </li>

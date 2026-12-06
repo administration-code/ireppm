@@ -56,6 +56,16 @@ export async function POST(request, { params }) {
   await logSentEmail(sb, d, to).catch((err) => console.error("[emails] timeline log failed:", err?.message || err));
   if (d.rental_analysis_id)
     await sb.from("rental_analyses").update({ status: "sent", sent_at: new Date().toISOString() }).eq("id", d.rental_analysis_id).then(() => null, () => null);
+  if (d.complaint_id)
+    await sb
+      .from("complaint_updates")
+      .insert({
+        complaint_id: d.complaint_id,
+        kind: "email",
+        body: `${d.template_key === "complaint_subject" ? "Letter about the complaint" : d.template_key === "complaint_ack" ? "Acknowledgement" : "Email"} sent to ${to.join(", ")}: “${d.subject}”`,
+        created_by: staff.id,
+      })
+      .then(() => null, () => null);
   if (d.task_id) await sb.from("staff_tasks").update({ status: "done", done_at: new Date().toISOString(), done_by: staff.id }).eq("id", d.task_id);
   return NextResponse.json({ sent: true, to });
 }

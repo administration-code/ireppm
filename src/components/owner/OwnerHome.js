@@ -19,6 +19,7 @@ import OwnerArrearsCard from "./OwnerArrearsCard";
 import OwnerRentMonthCard from "./OwnerRentMonthCard";
 import OwnerRequestsCard from "./OwnerRequestsCard";
 import OwnerExpensesCard from "./OwnerExpensesCard";
+import OwnerComplaintsCard from "./OwnerComplaintsCard";
 import OwnerFaqCard from "./OwnerFaqCard";
 import OwnerInvoicesCard from "./OwnerInvoicesCard";
 import EmailPrefs from "@/components/EmailPrefs";
@@ -188,6 +189,7 @@ export default function OwnerHome() {
           <OwnerImprovementsCard />
         </>
       )}
+      <OwnerComplaintsCard />
       <OwnerExpensesCard />
       <OwnerInvoicesCard />
       <OwnerRequestsCard properties={properties} leasingOnly={leasingOnly} />

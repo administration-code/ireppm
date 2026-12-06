@@ -19,7 +19,11 @@ function attentionItems(d) {
       href: "/admin/notices",
     };
   });
+  const cs = d.complaints || [];
+  const urgentComplaints = cs.filter((c) => c.severity === "urgent").length;
   return [
+    { n: urgentComplaints, text: (n) => plural(n, "urgent complaint"), href: "/admin/complaints", urgent: true },
+    { n: cs.length - urgentComplaints, text: (n) => plural(n, "open complaint"), href: "/admin/complaints" },
     ...early,
     { n: num(m.emergencies), text: (n) => plural(n, "emergency", "emergencies"), href: "/admin/maintenance", urgent: true },
     { n: num(m.new), text: (n) => plural(n, "new maintenance request"), href: "/admin/maintenance" },

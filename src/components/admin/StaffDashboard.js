@@ -13,6 +13,7 @@ import TurnoversSummary from "@/components/admin/dashboard/TurnoversSummary";
 import ComingUp from "@/components/admin/dashboard/ComingUp";
 import ActivitySummaries from "@/components/admin/dashboard/ActivitySummaries";
 import OpenNotices from "@/components/admin/dashboard/OpenNotices";
+import OpenComplaints from "@/components/admin/dashboard/OpenComplaints";
 import { loadDashboard, updatedText } from "@/lib/dashboard";
 import { monthLabel, shortDate } from "@/lib/rent";
 
@@ -88,6 +89,7 @@ export default function StaffDashboard() {
             <RentTrendChart trend={d.rent_trend} />
             <ArrearsTable arrears={d.arrears} />
           </div>
+          <OpenComplaints complaints={d.complaints} />
           <TurnoversSummary turnovers={d.turnovers} />
           <ComingUp upcoming={d.upcoming} today={d.today} />
           <div className="dash-grid">

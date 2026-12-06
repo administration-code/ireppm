@@ -159,6 +159,13 @@ export default function EmailThread({ id }) {
                 {m.hidden_attachments ? `${(m.attachments || []).some((a) => a.name && !a.hidden) ? " · " : ""}${m.hidden_attachments} hidden (possible ID)` : ""}
               </span>
             ) : null}
+            {m.direction !== "out" ? (
+              <div className="req-actions">
+                <Link className="btn ghost sm" href={`/admin/complaints/new?email=${m.id}`}>
+                  Log as Complaint
+                </Link>
+              </div>
+            ) : null}
           </li>
         ))}
       </ul>

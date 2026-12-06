@@ -54,6 +54,7 @@ export const NAV_GROUPS = [
       { key: "draw", label: "Paid by 7th & Draw", href: "/admin/rent/draw" },
       { key: "payprop-letters", label: "PayProp Letters", href: "/admin/payprop-letters" },
       { key: "notices", label: "Notices", href: "/admin/notices", count: "earlyMoveOuts", note: "early move-out" },
+      { key: "complaints", label: "Complaints", href: "/admin/complaints", count: "complaintsOpen", note: "open" },
       { key: "insurance", label: "Tenant Insurance", href: "/admin/insurance", count: "insuranceToReview", note: "to review" },
     ],
   },

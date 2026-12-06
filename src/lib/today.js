@@ -442,6 +442,41 @@ export async function buildToday(sb) {
       lines: cap(originals.map((d) => `${d.label}: delete it from the ${d.received_via === "whatsapp" ? "WhatsApp chat" : d.received_via === "text" ? "text messages" : d.received_via} (saved ${md(d.uploaded_at)})`), "the applicant or tenant file"),
     });
 
+  // 11. Open tenant complaints (staff only, migration 0121). Urgent ones (threats, violence, safety) go first, in red.
+  {
+    const { data: cs, error: cErr } = await sb
+      .from("complaints")
+      .select("id, received_at, category, severity, status, assignee, complainant_name, subject_kind, subject_name, unit:units!complaints_unit_id_fkey(label, property:properties(address)), subject_unit:units!complaints_subject_unit_id_fkey(label), property:properties(address), complainant:tenancies!complaints_complainant_tenancy_id_fkey(tenancy_tenants(full_name, is_primary))")
+      .in("status", ["open", "in_progress", "escalated"])
+      .order("received_at", { ascending: true });
+    if (!cErr && cs?.length) {
+      const CAT = { noise: "noise", harassment: "harassment or threats", safety: "safety", cleanliness: "cleanliness", guests: "guests", parking: "parking", smoking: "smoking", pets: "pets", damage: "damage", other: "other" };
+      const WHO = { rosie: "Rosie", rishi: "Rishi", chuck: "Chuck" };
+      const ST = { open: "open", in_progress: "in progress", escalated: "escalated to N5/LTB" };
+      const list = cs.slice().sort((x, y) => Number(y.severity === "urgent") - Number(x.severity === "urgent"));
+      const lines = list.map((c) => {
+        const where = place(c.unit) || c.property?.address || "";
+        const from = c.complainant_name || names(c.complainant) || "someone";
+        const about = c.subject_kind === "tenant" ? c.subject_unit?.label || c.subject_name || "another tenant" : c.subject_name || c.subject_kind;
+        return [
+          `${c.severity === "urgent" ? "URGENT: " : ""}${CAT[c.category] || c.category} at ${where}, from ${from} about ${about}`,
+          `received ${md(String(c.received_at).slice(0, 10))} (${days(c.received_at, today)}d)`,
+          ST[c.status],
+          c.assignee ? WHO[c.assignee] : "not assigned",
+        ].join(" · ");
+      });
+      const urgentN = list.filter((c) => c.severity === "urgent").length;
+      const sec = {
+        title: `Open complaints (${cs.length}${urgentN ? `, ${urgentN} urgent` : ""})`,
+        lines: cap(lines, "Complaints"),
+        urgent: Object.fromEntries(list.map((c, i) => [i, c.severity === "urgent"]).filter(([i, u]) => u && i < MAX)),
+        href: "/admin/complaints",
+      };
+      if (urgentN) sections.unshift(sec);
+      else sections.push(sec);
+    }
+  }
+
   const head = `IRep Today: ${new Date(`${today}T12:00:00`).toLocaleDateString("en-CA", { weekday: "long", month: "long", day: "numeric", year: "numeric" })}`;
   const text = [head, ...sections.map((s) => [`\n${s.title}`, ...(s.lines.length ? s.lines.map((l) => `- ${l}`) : ["- none"])].join("\n"))].join("\n");
   return { date: today, head, sections, text };

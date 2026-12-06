@@ -21,6 +21,8 @@ export const MERGE_FIELDS = {
   end_date: "Lease end date",
   first_month_line: "Prorated first month line (blank when the lease starts on the 1st)",
   custom: "Your own text",
+  received_date: "Complaints only: the date the complaint came in",
+  concern: "Complaints only: what the complaint is about, without naming who complained",
   today: "Today's date",
   payment_email: SITE.paymentEmail,
   office_phone: SITE.phone,

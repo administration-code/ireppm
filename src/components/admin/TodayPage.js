@@ -74,11 +74,13 @@ export default function TodayPage() {
       {data.summary ? <p className="today-summary">{data.summary}</p> : null}
       {data.sections.map((s) => (
         <section key={s.title} className="today-sec">
-          <h2>{s.title}</h2>
+          <h2>
+            {s.href ? <a href={s.href}>{s.title}</a> : s.title}
+          </h2>
           {s.lines.length ? (
             <ul>
               {s.lines.map((l, i) => (
-                <li key={i}>
+                <li key={i} className={s.urgent?.[i] ? "today-urgent" : undefined}>
                   {l}
                   {s.actions?.[i]?.type === "notice_not_needed" ? (
                     <>

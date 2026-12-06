@@ -17,7 +17,19 @@ export async function loadDashboard() {
     awaiting_signatures: awaiting.count || 0,
     early_moveouts: early.data || [],
     recon_late: await loadReconLate(sb),
+    complaints: await loadOpenComplaints(sb),
   };
+}
+
+// Open tenant complaints (migration 0121); empty until it's run.
+async function loadOpenComplaints(sb) {
+  const { data, error } = await sb
+    .from("complaints")
+    .select("id, received_at, category, severity, status, assignee, subject_unit_id, unit:units!complaints_unit_id_fkey(label, property:properties(address)), property:properties(address)")
+    .in("status", ["open", "in_progress", "escalated"])
+    .order("received_at", { ascending: false });
+  if (error) return [];
+  return (data || []).sort((a, b) => Number(b.severity === "urgent") - Number(a.severity === "urgent"));
 }
 
 function torontoToday() {
