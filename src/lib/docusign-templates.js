@@ -716,10 +716,14 @@ export function buildConsent(f, ids, owner) {
 // made. They're anchored to the contract's own words or to hidden "/pm.../" markers in the Word file,
 // so they land in place whatever the page layout. Offsets are in points from the anchor.
 const PM_ANCHORS = {
-  landlordInitials: { text: "Landlord initials", x: 54, y: 12 },
+  // x 54 puts the first box on the blank after the label (page x ≈ 241); y 26 centres a half-size box on
+  // the label line (page y ≈ 753). Checked against the 2362 Barkley draft, Dec 2026.
+  landlordInitials: { text: "Landlord initials", x: 54, y: 26 },
   managerInitials: { text: "Manager initials", x: 54, y: 14 },
-  // Owners 2-6 initial in the empty footer space either side of "Landlord initials / Manager initials".
-  coOwnerInitialsX: [-47, -92, -137, 253, 298],
+  // Every owner initials to the RIGHT of "Landlord initials", side by side (Owner 1 first, then Owner 2…),
+  // before "Manager initials". Boxes are half size (scaleValue 0.5, about 18pt wide), 18pt apart.
+  ownerInitialsStep: 18,
+  ownerInitialsScale: "0.5",
   corporation: { text: "Where the Landlord is a corporation", x: -22, y: -3 }, // signature page, under the signatures
   multipleOwners: { text: "Where the Property has more than one owner", x: -22, y: -3 },
   // Schedule A, Part 2: the box beside each optional service, by add-on key.
@@ -819,7 +823,10 @@ export function pmContractTabs(owners, { corporation, addons = [], contract = nu
     anchorString: a.text, anchorXOffset: String(dx), anchorYOffset: String(dy), anchorUnits: "pixels",
     anchorIgnoreIfNotPresent: "true", anchorCaseSensitive: "true", anchorMatchWholeWord: "false",
   });
-  const initials = (label, where) => ({ ...where, tabLabel: `${label} Initials`, name: "InitialHere", optional: "false", scaleValue: "1" });
+  const initials = (label, where, scaleValue = "1") => ({ ...where, tabLabel: `${label} Initials`, name: "InitialHere", optional: "false", scaleValue });
+  // Owner n (0 = the Authorized Signatory) sits n steps to the right of the first box, all on the label line.
+  const ownerInitials = (label, n) =>
+    initials(label, anchor(PM_ANCHORS.landlordInitials, PM_ANCHORS.landlordInitials.x + n * PM_ANCHORS.ownerInitialsStep, PM_ANCHORS.landlordInitials.y), PM_ANCHORS.ownerInitialsScale);
   const phoneText = (label, value, text) => ({
     ...anchor({ text, ...PM_PHONE }), documentId: "1", tabLabel: label, value: str(value), width: "84", height: "14", required: "false", locked: "false",
     font: "helvetica", fontSize: "size9", fontColor: "black",
@@ -829,7 +836,7 @@ export function pmContractTabs(owners, { corporation, addons = [], contract = nu
   const lead = owners[0] || {};
   const out = {
     "Landlord (Authorized Signatory)": {
-      initialHereTabs: [initials("Landlord", anchor(PM_ANCHORS.landlordInitials))],
+      initialHereTabs: [ownerInitials("Landlord", 0)],
       checkboxTabs: [
         check("Landlord Is Corporation", anchor(PM_ANCHORS.corporation), corporation),
         check("Multiple Owners", anchor(PM_ANCHORS.multipleOwners), owners.length > 1),
@@ -867,7 +874,7 @@ export function pmContractTabs(owners, { corporation, addons = [], contract = nu
   owners.slice(1).forEach((o, i) => {
     const n = i + 2;
     out[`Landlord (Owner ${n})`] = {
-      initialHereTabs: [initials(`Owner ${n}`, anchor(PM_ANCHORS.landlordInitials, PM_ANCHORS.coOwnerInitialsX[i], PM_ANCHORS.landlordInitials.y))],
+      initialHereTabs: [ownerInitials(`Owner ${n}`, i + 1)],
       textTabs: str(o.phone) ? [phoneText(`Owner ${n} Phone`, o.phone, `/pmo${n}t/`)] : [],
     };
   });

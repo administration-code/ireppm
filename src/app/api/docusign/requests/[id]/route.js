@@ -3,7 +3,7 @@ import { getSupabaseAdmin } from "@/lib/supabase-admin";
 import { addTabsByRole, consoleViewUrl, ds, releaseLock, resolveTemplateId, getRecipients, pageImage, removeEmptyRecipients, resendEnvelope, sendDraftEnvelope, senderViewUrl, voidEnvelope } from "@/lib/docusign";
 import { KIND_TEMPLATES, PM_TAB_LABELS, leaseMoveValues, looksCorporate, pmContractTabs } from "@/lib/docusign-templates";
 import { SIGNED_BUCKET, staffUser, syncRequest } from "@/lib/signatures-server";
-import { fillLeaseSchedule, pmLeaseRows } from "@/lib/pm-lease-schedule";
+import { fillLeaseSchedule, fitLeaseSchedule, pmLeaseRows } from "@/lib/pm-lease-schedule";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -108,6 +108,7 @@ export async function POST(request, { params }) {
           { replace: PM_TAB_LABELS }
         );
         if (row.terms?.contract?.fill_leases !== false) await fillLeaseSchedule(row.envelope_id, await pmLeaseRows(sb, row.property_id));
+        else await fitLeaseSchedule(row.envelope_id);
         return NextResponse.json({ ok: true, added });
       }
       case "move": {

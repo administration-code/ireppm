@@ -35,9 +35,43 @@ export async function pmLeaseRows(sb, propertyId) {
 
 // Puts the rows into the draft's lease schedule fields (anchored to "/pmL{row}c{col}/"). The landlord
 // can still correct them before signing.
+// Part 5 table columns (points): each box starts ~3pt inside its cell, left-aligned, and stops before the next column.
+const SCHEDULE_COLUMNS = { 1: { x: 99, width: 75 }, 2: { x: 181, width: 108 }, 3: { x: 295, width: 70 }, 4: { x: 372, width: 69 }, 5: { x: 448, width: 86 } };
+
+// Puts every lease schedule box inside its table cell (same row height as before). Anchored boxes are
+// moved by their anchor offset, so the change sticks if DocuSign re-places them.
+export async function fitLeaseSchedule(envelopeId, env = null) {
+  const data = env || (await getRecipients(envelopeId, true));
+  let fixed = 0;
+  for (const s of data.signers || []) {
+    const tabs = (s.tabs?.textTabs || [])
+      .map((t) => {
+        const m = /^\/pmL(\d+)c(\d)\/$/.exec(String(t.anchorString || ""));
+        const col = m ? SCHEDULE_COLUMNS[Number(m[2])] : null;
+        if (!col) return null;
+        const dx = col.x - Number(t.xPosition || col.x);
+        return {
+          tabId: t.tabId,
+          xPosition: String(col.x),
+          anchorXOffset: String(Number(t.anchorXOffset || 0) + dx),
+          width: String(col.width),
+          height: "14",
+          fontSize: "size9",
+          anchorHorizontalAlignment: "left",
+        };
+      })
+      .filter(Boolean);
+    if (!tabs.length) continue;
+    await ds(`/envelopes/${envelopeId}/recipients/${s.recipientId}/tabs`, { method: "PUT", body: { textTabs: tabs } });
+    fixed += tabs.length;
+  }
+  return fixed;
+}
+
 export async function fillLeaseSchedule(envelopeId, rows) {
-  if (!rows?.length) return 0;
   const env = await getRecipients(envelopeId, true);
+  await fitLeaseSchedule(envelopeId, env).catch((err) => console.error("[pm-lease-schedule] fit failed:", err?.message || err));
+  if (!rows?.length) return 0;
   let filled = 0;
   for (const s of env.signers || []) {
     const tabs = (s.tabs?.textTabs || [])

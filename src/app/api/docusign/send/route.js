@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
 import { addTabsByRole, createEnvelope, lockRoleTabs, mergeRoleRecipient, removeEmptyRecipients, resolveTemplates, sendDraftEnvelope, senderViewUrl } from "@/lib/docusign";
 import { staffUser } from "@/lib/signatures-server";
-import { fillLeaseSchedule, pmLeaseRows } from "@/lib/pm-lease-schedule";
+import { fillLeaseSchedule, fitLeaseSchedule, pmLeaseRows } from "@/lib/pm-lease-schedule";
 import {
   KIND_TEMPLATES,
   buildCertificate,
@@ -185,6 +185,7 @@ export async function POST(request) {
     if (kind === "pm_contract" && f.contract?.fill_leases !== false) {
       await fillLeaseSchedule(env.envelopeId, await pmLeaseRows(sb, f.property_id));
     }
+    else if (kind === "pm_contract") await fitLeaseSchedule(env.envelopeId).catch(() => 0);
     if (mode === "send") await sendDraftEnvelope(env.envelopeId);
     const now = new Date().toISOString();
     await sb
