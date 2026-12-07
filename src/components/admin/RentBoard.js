@@ -26,13 +26,17 @@ async function loadBoard(month) {
   const sb = getBrowserClient();
   const period = `${month}-01`;
   const gen = await sb.rpc("generate_rent_charges", { p_month: period });
-  const [collection, balances, tenancies, unmatched, reports] = await Promise.all([
+  const [collection, balances, tenancies, unmatched, reports, utilities] = await Promise.all([
     sb.from("rent_collection").select("*").eq("period", period),
     sb.from("tenancy_balances").select("tenancy_id, charged, paid, balance, last_paid_on"),
     sb.from("tenancies").select(RENT_TENANCY_SELECT),
     countUnmatched(),
     sb.from("rent_reports").select("tenancy_id, reported_at").order("reported_at", { ascending: false }),
+    // Utilities owing per tenancy (migration 0124), shown in their own column; empty before it's run.
+    sb.from("utility_collection").select("tenancy_id, outstanding").gt("outstanding", 0.005),
   ]);
+  const utilOwing = {};
+  for (const u of utilities.data || []) utilOwing[u.tenancy_id] = Math.round(((utilOwing[u.tenancy_id] || 0) + Number(u.outstanding)) * 100) / 100;
   const lastReported = {};
   for (const r of reports.data || []) if (!lastReported[r.tenancy_id]) lastReported[r.tenancy_id] = r.reported_at;
   const failed = gen.error || collection.error || balances.error || tenancies.error;
@@ -42,6 +46,7 @@ async function loadBoard(month) {
     tenancies: tenancies.data || [],
     unmatched,
     lastReported,
+    utilOwing,
     error: failed ? "Some rent figures couldn't load. Refresh the page to try again." : "",
   };
 }
@@ -252,6 +257,7 @@ export default function RentBoard() {
         copied={copied}
         setCopied={setCopied}
         setMonth={setMonth}
+        utilOwing={state.utilOwing || {}}
       />
 
       <section className="boxed stack" aria-labelledby="sec-arrears">
@@ -271,7 +277,8 @@ export default function RentBoard() {
                   <th scope="col">Tenant</th>
                   <th scope="col">Rental unit</th>
                   <th scope="col">Last paid</th>
-                  <th scope="col" className="r">Balance owing</th>
+                  <th scope="col" className="r">Rent owing</th>
+                  {Object.keys(state.utilOwing || {}).length ? <th scope="col" className="r">Utilities owing</th> : null}
                   <th scope="col">Credit reporting</th>
                 </tr>
               </thead>
@@ -289,6 +296,9 @@ export default function RentBoard() {
                     </td>
                     <td>{shortDate(a.last_paid_on)}</td>
                     <td className="r num owing">{money(a.balance)}</td>
+                    {Object.keys(state.utilOwing || {}).length ? (
+                      <td className="r num">{state.utilOwing[a.tenancy_id] ? money(state.utilOwing[a.tenancy_id]) : "—"}</td>
+                    ) : null}
                     <td>
                       {a.tenancy ? (
                         <FrontLobbyReport
@@ -316,7 +326,8 @@ export default function RentBoard() {
 }
 
 // Paid vs in arrears, one row per tenant, so staff can update PayProp quickly.
-function TenantsPaid({ month, loading, people: everyone, who, setWho, how, setHow, find, setFind, copied, setCopied, setMonth }) {
+function TenantsPaid({ month, loading, people: everyone, who, setWho, how, setHow, find, setFind, copied, setCopied, setMonth, utilOwing = {} }) {
+  const showUtil = Object.keys(utilOwing).length > 0;
   // PayProp credit notes for rent paid outside PayProp (0116): this month's per row, earlier months as a to-do line.
   const [credits, setCredits] = useState({ off: false, groups: new Map() });
   const [creditKey, setCreditKey] = useState(0);
@@ -541,6 +552,7 @@ function TenantsPaid({ month, loading, people: everyone, who, setWho, how, setHo
                 <th scope="col">Paid by</th>
                 <th scope="col" className="r">Owing this month</th>
                 <th scope="col" className="r">Total owing</th>
+                {showUtil ? <th scope="col" className="r">Utilities owing</th> : null}
                 <th scope="col">Last paid</th>
                 <th scope="col">Status</th>
                 {showCredit || shown.some((p) => credit(p.tenancy?.id)?.todo.length) ? <th scope="col">PayProp</th> : null}
@@ -562,6 +574,9 @@ function TenantsPaid({ month, loading, people: everyone, who, setWho, how, setHo
                   <td className="small">{methodsOf(p).map((m) => methodText(m)).join(", ") || "—"}</td>
                   <td className={`r num${cents(p.monthOwing) > 0 ? " owing" : ""}`}>{money(p.monthOwing)}</td>
                   <td className={`r num${cents(p.totalOwing) > 0 ? " owing" : ""}`}>{money(p.totalOwing)}</td>
+                  {showUtil ? (
+                    <td className={`r num${cents(utilOwing[p.tenancy?.id] || 0) > 0 ? " owing" : ""}`}>{utilOwing[p.tenancy?.id] ? money(utilOwing[p.tenancy.id]) : "—"}</td>
+                  ) : null}
                   <td>{shortDate(p.balance?.last_paid_on || p.c?.last_paid_on) || "—"}</td>
                   <td>
                     <span className={`pill ${!p.behind ? "cs-full" : isPartly(p) ? "cs-partial" : "cs-none"}`}>

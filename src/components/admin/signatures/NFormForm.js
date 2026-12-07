@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import SendButtons from "@/components/admin/signatures/SendButtons";
-import { addDays, todayIso } from "@/lib/signatures";
+import { addDays, n4RentPeriods, todayIso } from "@/lib/signatures";
 import { baseFields, placeOf, tenantNamesOf } from "@/lib/signature-context";
 
 const N5_REASONS = [
@@ -52,6 +52,26 @@ export default function NFormForm({ kind, ctx }) {
       }
       return next;
     });
+  // N4: fill the rent owing from the ledger (rent only, never utilities or other charges).
+  const [fillMsg, setFillMsg] = useState("");
+  async function fillFromLedger() {
+    if (!f.tenancy_id) return setFillMsg("Start this notice from a tenancy to fill it from the ledger.");
+    setFillMsg("Filling…");
+    try {
+      const rows = await n4RentPeriods(f.tenancy_id);
+      if (!rows.length) return setFillMsg("No rent is owing on the ledger. Utilities and other charges can't go on an N4.");
+      const total = rows.reduce((sum, r) => sum + Math.round(Number(r.owing) * 100), 0) / 100;
+      setF((s) => ({ ...s, periods: rows, amount_owing: String(total) }));
+      setFillMsg("Filled from the rent ledger: rent only. Utilities, deposits and other charges are left out because an N4 can only claim rent.");
+    } catch {
+      setFillMsg("The ledger couldn't load. Fill the rows in by hand.");
+    }
+  }
+  useEffect(() => {
+    if (kind === "N4" && f.tenancy_id) fillFromLedger();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kind, f.tenancy_id]);
+
   const toggleReason = (v) =>
     setF((s) => ({ ...s, reasons: s.reasons.includes(v) ? s.reasons.filter((r) => r !== v) : [...s.reasons, v].sort() }));
 
@@ -125,6 +145,12 @@ export default function NFormForm({ kind, ctx }) {
       {kind === "N4" ? (
         <fieldset className="boxed stack">
           <legend className="sub-title">Rent Owing</legend>
+          <div className="req-actions">
+            <button type="button" className="btn ghost sm" onClick={fillFromLedger}>
+              Fill From Rent Ledger
+            </button>
+            {fillMsg ? <span className="small">{fillMsg}</span> : null}
+          </div>
           {f.periods.map((p, i) => (
             <div className="sig-period" key={i}>
               <div className="field">

@@ -76,6 +76,40 @@ async function loadLedger(tenancyId) {
   });
 }
 
+// What's still owing, item by item, e.g. "$1,100.00 – rent, Dec · $72.06 – utilities, Dec".
+// Rent-ledger charges are paid oldest first (other charges before rent in the same month, like the Rent
+// page); utilities are paid only by utility payments.
+const monthShort = (iso) => new Date(`${String(iso).slice(0, 10)}T12:00:00`).toLocaleDateString("en-CA", { month: "short", year: "numeric" });
+function owingItems(entries) {
+  const charges = entries.filter((e) => e.type === "charge").map((e) => e.row);
+  const pays = entries.filter((e) => e.type === "payment").map((e) => e.row);
+  const refundsOver = entries.filter((e) => e.type === "refund" && e.row.reason === "overpaid").reduce((s, e) => s + cents(e.row.amount), 0);
+  const allocate = (list, pool) =>
+    list
+      .slice()
+      .sort((a, b) => String(a.due_on || a.period).localeCompare(String(b.due_on || b.period)) || Number(a.kind === "rent") - Number(b.kind === "rent"))
+      .map((c) => {
+        const due = cents(c.amount);
+        const paid = Math.max(0, Math.min(pool, due));
+        pool -= paid;
+        return { c, left: due - paid };
+      })
+      .filter((x) => x.left > 0);
+  const rentPool = pays.filter(countsTowardBalance).reduce((s, p) => s + cents(p.amount), 0) - refundsOver;
+  const utilPool = pays.filter((p) => p.kind === "utility" && p.status === "matched").reduce((s, p) => s + cents(p.amount), 0);
+  const label = (c) => {
+    if (c.kind === "rent") return "rent";
+    if (c.kind === "utility") return "utilities";
+    const d = String(c.description || "").split(/[(:]/)[0].trim();
+    return d ? (d.length > 40 ? `${d.slice(0, 38)}…` : d) : (CHARGE_KIND_LABEL[c.kind] || "charge").toLowerCase();
+  };
+  const today = todayISO();
+  return [
+    ...allocate(charges.filter((c) => c.kind !== "utility" && c.period <= today), rentPool),
+    ...allocate(charges.filter((c) => c.kind === "utility"), utilPool),
+  ].map(({ c, left }) => ({ amount: left / 100, text: `${label(c)}, ${monthShort(c.period)}`, utility: c.kind === "utility" }));
+}
+
 const chargeLabel = (c) => c.description || `${CHARGE_KIND_LABEL[c.kind] || "Charge"}, ${monthLabel(c.period)}`;
 
 function paymentLabel(p) {
@@ -115,6 +149,7 @@ export default function RentLedger({ tenancy }) {
   const clearing = useClearing({ paymentIds: entries.filter((e) => e.type === "payment").map((e) => e.row.id) });
   const balance = entries.length ? entries[entries.length - 1].balance : 0;
   const utilitiesOwed = entries.length ? entries[entries.length - 1].utilities || 0 : 0;
+  const owing = owingItems(entries);
   const hasUtilities = entries.some((e) => e.type !== "refund" && e.row.kind === "utility");
 
   async function remove(entry) {
@@ -145,6 +180,19 @@ export default function RentLedger({ tenancy }) {
           </span>
         ) : null}
       </div>
+
+      {!loading && owing.length ? (
+        <p className="small" style={{ margin: 0 }}>
+          <b>Owing:</b>{" "}
+          {owing.map((o, i) => (
+            <span key={i} style={{ whiteSpace: "nowrap" }}>
+              {i ? " · " : ""}
+              {money(o.amount)} – {o.text}
+            </span>
+          ))}
+          {owing.some((o) => o.utility) ? <span className="sub-line">Utilities aren&apos;t rent arrears and can&apos;t go on an N4.</span> : null}
+        </p>
+      ) : null}
 
       {error ? <div className="warnbox">{error}</div> : null}
 
