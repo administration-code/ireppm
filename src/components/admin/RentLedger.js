@@ -23,6 +23,7 @@ import {
 } from "@/lib/rent";
 
 const CHARGE_FIELDS = "id, period, kind, description, amount, maintenance_request_id, created_at";
+const CHARGE_FIELDS_DUE = "id, period, kind, description, amount, maintenance_request_id, created_at, due_on";
 const PAYMENT_FIELDS = "id, received_on, amount, method, kind, period, payer_name, received_by, source, status, notes, created_at";
 
 // Matches tenancy_balances: every charge, and matched rent payments only.
@@ -34,11 +35,17 @@ const REFUND_LABEL = {
   other: "Refund",
 };
 const countsTowardBalance = (p) => p.status === "matched" && p.kind === "rent";
+// Utilities (migration 0124) have their own balance: utility charges less matched utility payments.
+const isUtility = (e) => e.row.kind === "utility" && (e.type === "charge" || e.row.status === "matched");
 
 async function loadLedger(tenancyId) {
   const sb = getBrowserClient();
   const [c, p, r] = await Promise.all([
-    sb.from("rent_charges").select(CHARGE_FIELDS).eq("tenancy_id", tenancyId),
+    sb
+      .from("rent_charges")
+      .select(CHARGE_FIELDS_DUE)
+      .eq("tenancy_id", tenancyId)
+      .then((res) => (res.error ? sb.from("rent_charges").select(CHARGE_FIELDS).eq("tenancy_id", tenancyId) : res)),
     sb.from("payments").select(PAYMENT_FIELDS).eq("tenancy_id", tenancyId),
     sb.from("refunds").select(REFUND_FIELDS).eq("tenancy_id", tenancyId).eq("recipient", "tenant"),
   ]);
@@ -54,13 +61,18 @@ async function loadLedger(tenancyId) {
       String(a.row.created_at).localeCompare(String(b.row.created_at))
   );
   let running = 0;
+  let utilities = 0;
   return entries.map((e) => {
+    if (e.type !== "refund" && isUtility(e)) {
+      utilities += e.type === "charge" ? cents(e.row.amount) : -cents(e.row.amount);
+      return { ...e, balance: running / 100, utilities: utilities / 100 };
+    }
     if (e.type === "charge") running += cents(e.row.amount);
     // An overpayment refund uses up the tenant's credit. A rent refund cancels that month's charge and
     // payment together, so it doesn't move the balance (the same as tenancy_balances).
     else if (e.type === "refund") running += e.row.reason === "overpaid" ? cents(e.row.amount) : 0;
     else if (countsTowardBalance(e.row)) running -= cents(e.row.amount);
-    return { ...e, balance: running / 100 };
+    return { ...e, balance: running / 100, utilities: utilities / 100 };
   });
 }
 
@@ -102,6 +114,8 @@ export default function RentLedger({ tenancy }) {
   const { loading, entries, error } = state;
   const clearing = useClearing({ paymentIds: entries.filter((e) => e.type === "payment").map((e) => e.row.id) });
   const balance = entries.length ? entries[entries.length - 1].balance : 0;
+  const utilitiesOwed = entries.length ? entries[entries.length - 1].utilities || 0 : 0;
+  const hasUtilities = entries.some((e) => e.type !== "refund" && e.row.kind === "utility");
 
   async function remove(entry) {
     const table = entry.type === "charge" ? "rent_charges" : "payments";
@@ -123,6 +137,11 @@ export default function RentLedger({ tenancy }) {
         {!loading ? (
           <span className={`num ledger-balance${cents(balance) > 0 ? " owing" : ""}`}>
             {cents(balance) > 0 ? `Owes ${money(balance)}` : cents(balance) < 0 ? `In credit ${money(-balance)}` : "Paid up"}
+          </span>
+        ) : null}
+        {!loading && hasUtilities ? (
+          <span className={`num ledger-balance${cents(utilitiesOwed) > 0 ? " owing" : ""}`}>
+            Utilities: {cents(utilitiesOwed) > 0 ? `owes ${money(utilitiesOwed)}` : cents(utilitiesOwed) < 0 ? `in credit ${money(-utilitiesOwed)}` : "paid up"}
           </span>
         ) : null}
       </div>
@@ -180,7 +199,8 @@ export default function RentLedger({ tenancy }) {
                   );
                 }
                 const isCharge = e.type === "charge";
-                const counted = isCharge || countsTowardBalance(e.row);
+                const utility = e.row.kind === "utility";
+                const counted = isCharge || countsTowardBalance(e.row) || (utility && e.row.status === "matched");
                 return (
                   <Fragment key={e.key}>
                     <tr className={!counted ? "muted-row" : undefined}>
@@ -192,6 +212,11 @@ export default function RentLedger({ tenancy }) {
                             {" "}
                             <ClearedTag kind="payment" row={e.row} clearing={clearing} />
                           </>
+                        ) : null}
+                        {utility && (isCharge || e.row.status === "matched") ? (
+                          <span className="sub-line small">
+                            Utilities, kept separate from rent{isCharge && e.row.due_on ? ` · due ${shortDate(e.row.due_on)}` : ""}
+                          </span>
                         ) : null}
                         {!isCharge && !counted ? (
                           <span className="sub-line small">
@@ -333,6 +358,7 @@ function ChargeForm({ tenancyId, charge, onCancel, onSaved }) {
     month: String(charge?.period || `${thisMonth()}-01`).slice(0, 7),
     description: charge?.description || "",
     amount: charge ? String(Number(charge.amount)) : "",
+    due_on: charge?.due_on || "",
   }));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -350,6 +376,7 @@ function ChargeForm({ tenancyId, charge, onCancel, onSaved }) {
       description: form.description.trim() || null,
       amount: Math.round(Number(form.amount) * 100) / 100,
       ...(isRent ? {} : { kind: form.kind }),
+      ...(form.kind === "utility" ? { due_on: form.due_on || null } : charge?.due_on ? { due_on: null } : {}),
     };
     const sb = getBrowserClient().from("rent_charges");
     const { data, error: saveError } = charge
@@ -392,10 +419,21 @@ function ChargeForm({ tenancyId, charge, onCancel, onSaved }) {
             id={`cd-${charge?.id || "new"}`}
             value={form.description}
             onChange={set("description")}
-            placeholder="e.g. Drain repair chargeback"
+            placeholder={form.kind === "utility" ? "e.g. ENWIN bill (Oct 22–Nov 3), 3 of 5 shares" : "e.g. Drain repair chargeback"}
           />
         </div>
+        {form.kind === "utility" ? (
+          <div className="field">
+            <label htmlFor={`cdue-${charge?.id || "new"}`}>Due date</label>
+            <input id={`cdue-${charge?.id || "new"}`} type="date" value={form.due_on} onChange={set("due_on")} />
+          </div>
+        ) : null}
       </div>
+      {form.kind === "utility" ? (
+        <p className="small" style={{ margin: 0 }}>
+          Utilities are kept separate from rent: they don&apos;t count as rent arrears, and the tenant&apos;s utility payments (What it&apos;s for: Utilities) are passed to the landlord on the statement.
+        </p>
+      ) : null}
       {error ? (
         <div className="warnbox" role="alert">
           {error}

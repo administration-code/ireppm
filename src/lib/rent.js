@@ -18,6 +18,7 @@ export const PAYMENT_KIND_LABEL = {
   rent: "Rent",
   last_month_rent: "Last month's rent deposit",
   key_deposit: "Key deposit",
+  utility: "Utilities",
   other: "Other",
 };
 
@@ -26,11 +27,12 @@ export const CHARGE_KIND_LABEL = {
   opening_balance: "Opening balance",
   chargeback: "Chargeback",
   fee: "Fee",
+  utility: "Utilities",
   other: "Other",
 };
 
 // Charge kinds staff can add by hand (rent charges come from generate_rent_charges).
-export const MANUAL_CHARGE_KINDS = ["opening_balance", "chargeback", "fee", "other"];
+export const MANUAL_CHARGE_KINDS = ["opening_balance", "chargeback", "fee", "utility", "other"];
 
 export const CURRENT_STATUSES = ["upcoming", "active", "notice"];
 

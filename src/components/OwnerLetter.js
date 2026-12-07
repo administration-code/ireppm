@@ -73,6 +73,7 @@ function Summary({ s, items, payouts }) {
   ];
   if (nonZero(s.rent_outstanding)) lines.push(["Outstanding", money(s.rent_outstanding)]);
   if (nonZero(s.last_month_forwarded)) lines.push(["Last month's rent forwarded", signedMoney(s.last_month_forwarded)]);
+  if (nonZero(s.utilities_collected)) lines.push(["Utilities collected", signedMoney(s.utilities_collected)]);
   if (s.fee_billed_separately) {
     lines.push(["Management fee billed separately", "—"]);
   } else {

@@ -21,6 +21,7 @@ const EMPTY_TOTALS = {
   rent_expected: 0,
   rent_collected: 0,
   last_month_forwarded: 0,
+  utilities_collected: 0,
   mgmt_fee: 0,
   mgmt_fee_hst: 0,
   work_orders: 0,
@@ -149,7 +150,9 @@ function PaymentsTable({ rows, muted }) {
                   ? excludedReason(p)
                   : p.kind === "last_month_rent"
                     ? "Last month's rent"
-                    : monthLabel(p.rent_period)}
+                    : p.kind === "utility"
+                      ? "Utilities"
+                      : monthLabel(p.rent_period)}
               </td>
               <td>{METHOD_LABEL[p.method] || p.method}</td>
               <td className="r num">{money(p.amount)}</td>
@@ -455,6 +458,15 @@ export default function OwnerStatement({ propertyId, period }) {
                 <th scope="row">Last month&apos;s rent forwarded</th>
                 <td className="r num">{money(t.last_month_forwarded)}</td>
               </tr>
+              {cents(t.utilities_collected ?? 0) !== 0 ? (
+                <tr>
+                  <th scope="row">
+                    Utilities collected
+                    <span className="small sub-line">Tenants&apos; shares of utility bills, passed to you</span>
+                  </th>
+                  <td className="r num">{money(t.utilities_collected)}</td>
+                </tr>
+              ) : null}
               <tr>
                 <th scope="row">Management fee and HST</th>
                 <td className="r num">

@@ -442,6 +442,25 @@ export async function buildToday(sb) {
       lines: cap(originals.map((d) => `${d.label}: delete it from the ${d.received_via === "whatsapp" ? "WhatsApp chat" : d.received_via === "text" ? "text messages" : d.received_via} (saved ${md(d.uploaded_at)})`), "the applicant or tenant file"),
     });
 
+  // 10b. Utilities past their due date (migration 0124): kept apart from rent arrears.
+  {
+    const { data: ut, error: uErr } = await sb.from("utility_collection").select("tenancy_id, amount, outstanding, due_on, description").gt("outstanding", 0.005).lt("due_on", today);
+    if (!uErr && ut?.length) {
+      const { data: uts } = await sb
+        .from("tenancies")
+        .select("id, unit:units(label, property:properties(address)), tenancy_tenants(full_name, is_primary)")
+        .in("id", [...new Set(ut.map((u) => u.tenancy_id))]);
+      const tOf = new Map((uts || []).map((t) => [t.id, t]));
+      sections.push({
+        title: `Utilities overdue (${ut.length})`,
+        lines: cap(
+          ut.map((u) => `${names(tOf.get(u.tenancy_id))}, ${place(tOf.get(u.tenancy_id)?.unit)}: ${$(u.outstanding)} utilities, due ${md(u.due_on)}${u.description ? ` (${u.description.split(",")[0]})` : ""}`),
+          "Rent page, Utilities"
+        ),
+      });
+    }
+  }
+
   // 11. Open tenant complaints (staff only, migration 0121). Urgent ones (threats, violence, safety) go first, in red.
   {
     const { data: cs, error: cErr } = await sb

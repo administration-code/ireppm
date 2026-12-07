@@ -19,6 +19,7 @@ import {
 import RentNav, { RentHead } from "./RentNav";
 import FrontLobbyReport from "./FrontLobbyReport";
 import CreditReports from "./CreditReports";
+import RentUtilities from "./RentUtilities";
 import { loadCredits, markCredit, OUTSIDE } from "@/lib/payprop-credits";
 
 async function loadBoard(month) {
@@ -257,7 +258,7 @@ export default function RentBoard() {
         <h2 id="sec-arrears" className="sec-title">
           Arrears
         </h2>
-        <p className="small">Every tenancy that owes money across all months, largest first.</p>
+        <p className="small">Every tenancy that owes rent across all months, largest first. Utilities are tracked separately below.</p>
         {loading ? (
           <p className="small">Loading…</p>
         ) : !arrears.length ? (
@@ -306,6 +307,8 @@ export default function RentBoard() {
           </div>
         )}
       </section>
+
+      <RentUtilities tenancies={state.tenancies} refreshKey={month} />
 
       <CreditReports arrears={arrears} balances={state.balances} tenancies={state.tenancies} refreshKey={state.lastReported} />
     </div>
