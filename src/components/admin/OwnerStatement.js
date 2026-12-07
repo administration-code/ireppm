@@ -61,12 +61,18 @@ async function loadStatement(propertyId, period) {
     sb.from("owner_statement_work_orders").select("*").eq("property_id", propertyId).eq("period", start),
     sb.from("statement_items").select("*").eq("property_id", propertyId).eq("period", start).order("created_at"),
     sb.from("owner_payouts").select("*").eq("property_id", propertyId).eq("period", start).order("paid_on"),
-    sb
-      .from("tenancies")
-      .select("id, rent, start_date, unit:units!inner(id, label, property_id), tenancy_tenants(full_name, is_primary, created_at)")
-      .eq("unit.property_id", propertyId)
-      .gte("start_date", start)
-      .lt("start_date", nextPeriodStart(period)),
+    (async () => {
+      const q = (c) =>
+        sb
+          .from("tenancies")
+          .select(c)
+          .eq("unit.property_id", propertyId)
+          .gte("start_date", start)
+          .lt("start_date", nextPeriodStart(period));
+      const base = "id, rent, start_date, unit:units!inner(id, label, property_id), tenancy_tenants(full_name, is_primary, created_at)";
+      const r = await q(`${base}, no_leasing_fee`);
+      return r.error ? q(base) : r;
+    })(),
     sb.from("service_rates").select("key, amount").in("key", ["leasing_standard", "leasing_mls", "hst"]),
     sb.rpc("property_fee_breakdown", { p_property_id: propertyId }),
   ]);

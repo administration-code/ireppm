@@ -11,6 +11,16 @@ import { SITE } from "@/lib/site";
 const FROM = "IRep Property Management <alerts@ireppm.ca>";
 const first = (n) => String(n || "").split(" ")[0] || "there";
 
+// "123 Main St, Upper" for a task linked to a property, unit or tenancy.
+async function taskPlace(sb, task) {
+  let unitId = task.unit_id;
+  if (!unitId && task.tenancy_id) unitId = (await sb.from("tenancies").select("unit_id").eq("id", task.tenancy_id).maybeSingle()).data?.unit_id;
+  const unit = unitId ? (await sb.from("units").select("label, property_id").eq("id", unitId).maybeSingle()).data : null;
+  const propId = task.property_id || unit?.property_id;
+  const address = propId ? (await sb.from("properties").select("address").eq("id", propId).maybeSingle()).data?.address : "";
+  return [address, unit?.label && !/^whole/i.test(unit.label) ? unit.label : ""].filter(Boolean).join(", ");
+}
+
 export async function assignToPartner(sb, taskId, partnerId, staffId) {
   const { data: partner } = await sb.from("partners").select("id, name, email, active").eq("id", partnerId).maybeSingle();
   if (!partner?.active) return { error: "That partner isn't active." };
@@ -18,20 +28,22 @@ export async function assignToPartner(sb, taskId, partnerId, staffId) {
     .from("staff_tasks")
     .update({ partner_id: partner.id, assigned_to: null, assigned_by: staffId, assigned_at: new Date().toISOString(), partner_done_at: null, partner_note: null })
     .eq("id", taskId)
-    .select("id, title, detail, due_date")
+    .select("id, title, detail, due_date, property_id, unit_id, tenancy_id")
     .single();
   if (error) return { error: /partner_id/.test(error.message) ? "Run migration 0099 first." : error.message };
-  await pushTo(sb, { partnerId: partner.id }, { title: "New task from the office", body: task.title, url: "/agent/tasks", tag: `task-${task.id}` });
+  const place = await taskPlace(sb, task);
+  await pushTo(sb, { partnerId: partner.id }, { title: "New task from the office", body: [task.title, place].filter(Boolean).join(" · "), url: "/agent/tasks", tag: `task-${task.id}` });
   if (partner.email && mailConfigured()) {
     const link = { href: `${SITE.url}/agent/tasks`, label: "Open My Tasks" };
-    const rows = [["Task", task.title], ...(task.detail ? [["Details", task.detail]] : []), ...(task.due_date ? [["By", task.due_date]] : [])];
+    const due = task.due_date ? new Date(`${task.due_date}T12:00:00`).toLocaleDateString("en-CA", { weekday: "short", month: "short", day: "numeric" }) : "";
+    const rows = [["Task", task.title], ...(place ? [["Property", place]] : []), ...(task.detail ? [["Details", task.detail]] : []), ...(due ? [["Due", due]] : [])];
     await mailer()
       .emails.send({
         from: FROM,
         to: [partner.email],
         replyTo: SITE.email,
         subject: `New task: ${task.title}`.slice(0, 150),
-        html: renderEmail({ heading: "New Task", intro: `Hi ${first(partner.name)}, the office added a task for you. Tap Done in your portal when it's finished.`, rows, link }),
+        html: renderEmail({ heading: "New Task", intro: `Hi ${first(partner.name)}, the office added a task for you. In your portal you can send the office an update, or tap Done when it's finished.`, rows, link }),
         text: renderText({ heading: "New Task", rows, link }),
       })
       .catch((err) => console.error("[partner-tasks] email failed:", err?.message || err));
@@ -43,7 +55,7 @@ export async function assignToPartner(sb, taskId, partnerId, staffId) {
 export async function partnerTasks(sb, partnerId) {
   const { data, error } = await sb
     .from("staff_tasks")
-    .select("id, title, detail, due_date, created_at, tenancy_id, unit_id, property_id")
+    .select("id, title, detail, due_date, created_at, tenancy_id, unit_id, property_id, data")
     .eq("partner_id", partnerId)
     .in("status", ["open", "waiting"])
     .order("due_date", { ascending: true, nullsFirst: false })
@@ -80,6 +92,7 @@ export async function partnerTasks(sb, partnerId) {
       title: r.title,
       detail: r.detail,
       due_date: r.due_date,
+      replies: (r.data?.replies || []).map((x) => ({ at: x.at, text: x.text })),
       place: [address, unit?.label].filter(Boolean).join(", "),
       people: (people || [])
         .filter((p) => p.tenancy_id === r.tenancy_id)
@@ -116,6 +129,36 @@ export async function partnerTaskDone(sb, partner, taskId, note) {
         subject: `${first(partner.name)} finished: ${task.title}`.slice(0, 150),
         html: renderEmail({ heading: "Task Done", intro: `${partner.name} marked this task done in the agent portal.`, rows, link }),
         text: renderText({ heading: "Task Done", rows, link }),
+      })
+      .catch(() => null);
+  }
+  return { ok: true };
+}
+
+// Chuck sends the office an update without closing the task. Saved on the task (data.replies) and emailed.
+export async function partnerTaskReply(sb, partner, taskId, note) {
+  const text = String(note || "").trim().slice(0, 1000);
+  if (!text) return { error: "Write your update." };
+  const { data: task } = await sb.from("staff_tasks").select("id, title, data, assigned_by, partner_id, status").eq("id", taskId).maybeSingle();
+  if (!task || task.partner_id !== partner.id || !["open", "waiting"].includes(task.status)) return { error: "That task can't be updated." };
+  const data = { ...(task.data || {}), replies: [...(task.data?.replies || []), { at: new Date().toISOString(), by: first(partner.name), text }] };
+  const { error } = await sb.from("staff_tasks").update({ data }).eq("id", task.id);
+  if (error) return { error: "That didn't save. Try again." };
+  if (mailConfigured()) {
+    const rows = [["Task", task.title], ["From", partner.name], ["Update", text]];
+    const link = { href: `${SITE.url}/admin/tasks`, label: "Open Tasks" };
+    let to = [SITE.email];
+    if (task.assigned_by) {
+      const { data: p } = await sb.from("profiles").select("email").eq("id", task.assigned_by).maybeSingle();
+      if (p?.email) to = [p.email];
+    }
+    await mailer()
+      .emails.send({
+        from: FROM,
+        to,
+        subject: `${first(partner.name)}'s update: ${task.title}`.slice(0, 150),
+        html: renderEmail({ heading: "Task Update", intro: `${partner.name} sent an update from the agent portal. The task is still open.`, rows, link }),
+        text: renderText({ heading: "Task Update", rows, link }),
       })
       .catch(() => null);
   }

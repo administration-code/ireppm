@@ -36,12 +36,13 @@ export default function AgentTasks() {
     if (user) load();
   }, [user, load]);
 
+  const [mode, setMode] = useState("done");
   async function done(id) {
     setBusy(true);
-    const out = await call("POST", { id, note });
+    const out = await call("POST", { id, note, reply: mode === "reply" });
     setBusy(false);
     if (out.error) return setMsg({ ok: false, text: out.error });
-    setMsg({ ok: true, text: "Done. The office has been told." });
+    setMsg({ ok: true, text: mode === "reply" ? "Update sent. The office has it, and the task stays on your list." : "Done. The office has been told." });
     setOpen(null);
     setNote("");
     load();
@@ -89,15 +90,24 @@ export default function AgentTasks() {
                 ))}
               </div>
             ) : null}
+            {t.replies?.length ? (
+              <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
+                {t.replies.map((r, i) => (
+                  <li key={i}>
+                    You, {shortDate(String(r.at).slice(0, 10))}: {r.text}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
             {open === t.id ? (
               <div className="stack" style={{ gap: 8 }}>
                 <label className="small" htmlFor={`note-${t.id}`}>
-                  Anything the office should know? (optional)
+                  {mode === "reply" ? "Your update for the office" : "Anything the office should know? (optional)"}
                 </label>
                 <textarea id={`note-${t.id}`} rows={3} value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} />
                 <div className="req-actions">
                   <button type="button" className="btn primary" disabled={busy} onClick={() => done(t.id)}>
-                    {busy ? "Saving…" : "Mark Done"}
+                    {busy ? "Saving…" : mode === "reply" ? "Send Update" : "Mark Done"}
                   </button>
                   <button type="button" className="link-btn small" onClick={() => setOpen(null)}>
                     Back
@@ -112,10 +122,23 @@ export default function AgentTasks() {
                   onClick={() => {
                     setMsg({ ok: false, text: "" });
                     setNote("");
+                    setMode("done");
                     setOpen(t.id);
                   }}
                 >
                   Done
+                </button>
+                <button
+                  type="button"
+                  className="btn ghost"
+                  onClick={() => {
+                    setMsg({ ok: false, text: "" });
+                    setNote("");
+                    setMode("reply");
+                    setOpen(t.id);
+                  }}
+                >
+                  Send an Update
                 </button>
               </div>
             )}

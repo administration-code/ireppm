@@ -22,8 +22,9 @@ const daysSince = (d) => (d ? Math.max(0, Math.round((Date.parse(todayISO()) - D
 export default function Tasks() {
   const [rows, setRows] = useState(null);
   const [tab, setTab] = useState("open");
-  const [f, setF] = useState({ title: "", detail: "", waiting_on: "", due_date: "", kind: "other", assigned_to: "" });
+  const [f, setF] = useState({ title: "", detail: "", waiting_on: "", due_date: "", kind: "other", assigned_to: "", property_id: "" });
   const [partners, setPartners] = useState([]);
+  const [properties, setProperties] = useState([]);
   const [msg, setMsg] = useState("");
   const [staff, setStaff] = useState([]);
   const [me, setMe] = useState(null);
@@ -31,13 +32,18 @@ export default function Tasks() {
   useEffect(() => {
     (async () => {
       const sb = getBrowserClient();
-      const [{ data: u }, { data: list }, { data: field }] = await Promise.all([
+      const [{ data: u }, { data: list }, { data: field }, { data: direct }, { data: props }] = await Promise.all([
         sb.auth.getUser(),
         sb.rpc("staff_members"),
         sb.from("property_agents").select("partner:partners(id, name, active, email)"),
+        sb.from("partners").select("id, name, active, email").eq("active", true),
+        sb.from("properties").select("id, address, archived").order("address"),
       ]);
-      // Partners who sign in to the agent portal (Chuck), so tasks can go to them too.
-      setPartners([...new Map((field || []).map((r) => r.partner).filter((p) => p?.active && p.email).map((p) => [p.id, p])).values()]);
+      // Partners who sign in to the agent portal (Chuck), so tasks can go to them too. Loaded directly as well
+      // as through their properties, so Chuck is always in the list.
+      const all = [...(direct || []), ...(field || []).map((r) => r.partner)];
+      setPartners([...new Map(all.filter((p) => p?.active && p.email).map((p) => [p.id, p])).values()]);
+      setProperties((props || []).filter((p) => !p.archived));
       const mine = (list || []).find((p) => p.id === u?.user?.id) || null;
       setStaff(list || []);
       setMe(mine);
@@ -102,12 +108,13 @@ export default function Tasks() {
         waiting_since: f.waiting_on.trim() ? todayISO() : null,
         due_date: f.due_date || null,
         kind: f.kind !== "other" ? f.kind : f.waiting_on.trim() ? "follow_up" : "other",
+        property_id: f.property_id || null,
       })
       .select("id")
       .single();
     if (error) return setMsg(error.message);
     if (to) await assign(row.id, to);
-    setF({ title: "", detail: "", waiting_on: "", due_date: "", kind: "other", assigned_to: "" });
+    setF({ title: "", detail: "", waiting_on: "", due_date: "", kind: "other", assigned_to: "", property_id: "" });
     setMsg("");
     refreshStaffCounts();
     load();
@@ -138,6 +145,17 @@ export default function Tasks() {
           <input id="tk-due" type="date" value={f.due_date} onChange={(e) => setF((s) => ({ ...s, due_date: e.target.value }))} />
         </div>
         <div className="field">
+          <label htmlFor="tk-prop">Property (optional)</label>
+          <select id="tk-prop" value={f.property_id} onChange={(e) => setF((s) => ({ ...s, property_id: e.target.value }))}>
+            <option value="">None</option>
+            {properties.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.address}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="field">
           <label htmlFor="tk-kind">Type</label>
           <select id="tk-kind" value={f.kind} onChange={(e) => setF((s) => ({ ...s, kind: e.target.value }))}>
             <option value="other">Task</option>
@@ -155,7 +173,7 @@ export default function Tasks() {
               </option>
             ))}
             {partners.length ? (
-              <optgroup label="Field (shows in their portal)">
+              <optgroup label="Field (phone notification, email and their portal)">
                 {partners.map((p) => (
                   <option key={p.id} value={`partner:${p.id}`}>
                     {p.name}
@@ -210,11 +228,24 @@ export default function Tasks() {
                 <b>{t.title}</b>
                 <span className="small">
                   {KIND[t.kind] || "Task"} · added {shortDate(String(t.created_at).slice(0, 10))}
+                  {t.property_id && properties.find((p) => p.id === t.property_id) ? ` · ${properties.find((p) => p.id === t.property_id).address}` : ""}
                   {t.partner_id ? ` · ${partnerName(t.partner_id)} (in his portal)` : t.assigned_to ? ` · ${nameOf(t.assigned_to) || "assigned"}` : " · unassigned"}
                   {t.due_date ? ` · due ${shortDate(t.due_date)}` : ""}
                 </span>
               </div>
               {t.detail ? <p className="small" style={{ margin: "4px 0", whiteSpace: "pre-wrap" }}>{t.detail}</p> : null}
+              {(t.data?.replies || []).length ? (
+                <ul className="small" style={{ margin: "4px 0", paddingLeft: 18 }}>
+                  {t.data.replies.map((r, i) => (
+                    <li key={i}>
+                      <b>
+                        {r.by || partnerName(t.partner_id)}, {shortDate(String(r.at).slice(0, 10))}:
+                      </b>{" "}
+                      {r.text}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
               {t.partner_done_at ? (
                 <p className="small" style={{ margin: "4px 0" }}>
                   <b>{partnerName(t.partner_id)} marked it done {shortDate(String(t.partner_done_at).slice(0, 10))}</b>

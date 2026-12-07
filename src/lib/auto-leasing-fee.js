@@ -23,14 +23,13 @@ export async function autoLeasingFees(sb) {
   const months = rate.leasing_standard > 0 ? rate.leasing_standard : 0.5;
   const hstPct = rate.hst >= 0 ? rate.hst : 13;
 
-  const { data: tenancies } = await sb
-    .from("tenancies")
-    .select(
-      "id, rent, start_date, last_month_deposit, status, unit:units(id, label, management_type, property:properties(id, address, owner_id)), tenancy_tenants(full_name, is_primary, created_at)"
-    )
-    .gte("start_date", STARTS_FROM)
-    .in("status", ["upcoming", "active", "notice"]);
-  const list = (tenancies || []).filter((t) => Number(t.rent) > 0 && t.unit?.property?.id);
+  const cols =
+    "id, rent, start_date, last_month_deposit, status, unit:units(id, label, management_type, property:properties(id, address, owner_id)), tenancy_tenants(full_name, is_primary, created_at)";
+  const query = (c) => sb.from("tenancies").select(c).gte("start_date", STARTS_FROM).in("status", ["upcoming", "active", "notice"]);
+  // no_leasing_fee (0125): roommate replacement, found by others, waived, or a fee that was deleted. Never re-added.
+  let { data: tenancies, error: tErr } = await query(`${cols}, no_leasing_fee`);
+  if (tErr) ({ data: tenancies } = await query(cols));
+  const list = (tenancies || []).filter((t) => Number(t.rent) > 0 && t.unit?.property?.id && !t.no_leasing_fee);
   if (!list.length) return { added: 0 };
   const ids = list.map((t) => t.id);
 

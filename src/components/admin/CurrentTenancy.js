@@ -1,5 +1,6 @@
 "use client";
 
+import LeasingFeeSetting from "./LeasingFeeSetting";
 import { useState } from "react";
 import { getBrowserClient } from "@/lib/supabase";
 import { money } from "@/lib/format";
@@ -176,6 +177,7 @@ export default function CurrentTenancy({ tenancy, onChanged, heading = "Current 
               <dt>PayProp reference</dt>
               <dd>{tenancy.payprop_reference || "Not set"}</dd>
             </div>
+            <LeasingFeeSetting tenancyId={tenancy.id} />
               </>
             )}
             <div>

@@ -119,7 +119,7 @@ async function firstUnpaidMonth(tenancyId, month) {
   return m;
 }
 
-const newSplitRow = (month) => ({ key: Math.random().toString(36).slice(2), tenancyId: "", amount: "", month });
+const newSplitRow = (month, tenancyId = "") => ({ key: Math.random().toString(36).slice(2), tenancyId, amount: "", month, kind: "rent" });
 
 function MatchCard({ payment, tenancies, onDone }) {
   const defaultMonth = String(payment.period || payment.received_on).slice(0, 7);
@@ -133,6 +133,9 @@ function MatchCard({ payment, tenancies, onDone }) {
   const [note, setNote] = useState("");
   const [rows, setRows] = useState(() => [newSplitRow(defaultMonth)]);
   const [receivedBy, setReceivedBy] = useState("Chuck");
+  // Split rows are either parts of this e-Transfer (one tenant paying rent, deposit and utilities at once)
+  // or cash Chuck collected and sent on as one e-Transfer.
+  const [splitAs, setSplitAs] = useState("parts");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -185,8 +188,9 @@ function MatchCard({ payment, tenancies, onDone }) {
       if (!r.tenancyId) return setError("Choose a tenancy on every row.");
       const problem = checkAmount(r.amount);
       if (problem) return setError(problem);
-      if (!r.month) return setError("Choose the rent month on every row.");
+      if (r.kind === "rent" && !r.month) return setError("Choose the rent month on every rent row.");
     }
+    const cash = splitAs === "cash";
     if (remaining !== 0) return setError(`The rows must add up to ${money(payment.amount)}.`);
 
     return run(async () => {
@@ -194,12 +198,12 @@ function MatchCard({ payment, tenancies, onDone }) {
       const children = rows.map((r) => ({
         tenancy_id: r.tenancyId,
         amount: cents(r.amount) / 100,
-        period: periodOf(r.month),
+        period: r.kind === "rent" && r.month ? periodOf(r.month) : null,
         received_on: payment.received_on,
-        method: "cash",
-        kind: "rent",
+        method: cash ? "cash" : payment.method || "etransfer",
+        kind: r.kind || "rent",
         source: "split",
-        received_by: receivedBy.trim() || null,
+        received_by: cash ? receivedBy.trim() || null : null,
         payer_name: payment.payer_name,
         parent_id: payment.id,
       }));
@@ -211,7 +215,9 @@ function MatchCard({ payment, tenancies, onDone }) {
         await sb.from("payments").delete().in("id", data.map((d) => d.id));
         throw err;
       }
-    }, rows.length === 1 ? `Recorded ${describe} as cash for one tenancy.` : `Split ${describe} across ${rows.length} tenancies.`);
+    }, cash
+      ? rows.length === 1 ? `Recorded ${describe} as cash for one tenancy.` : `Split ${describe} into ${rows.length} cash payments.`
+      : `Split ${describe} into ${rows.length} payments (${[...new Set(rows.map((r) => PAYMENT_KIND_LABEL[r.kind] || r.kind))].join(", ")}).`);
   };
 
   const setRow = (key, changes) => setRows((list) => list.map((r) => (r.key === key ? { ...r, ...changes } : r)));
@@ -286,7 +292,7 @@ function MatchCard({ payment, tenancies, onDone }) {
               {busy ? "Saving…" : "Match"}
             </button>
             <button type="button" className="btn ghost sm" onClick={() => (setError(""), setMode("split"))} disabled={busy}>
-              Cash collected / split
+              Split / Cash Collected
             </button>
             <button type="button" className="btn ghost sm" onClick={() => (setError(""), setMode("ignore"))} disabled={busy}>
               Ignore (not rent)
@@ -315,10 +321,19 @@ function MatchCard({ payment, tenancies, onDone }) {
         </form>
       ) : (
         <form className="confirm-box stack" onSubmit={saveSplit} noValidate aria-label="Split this payment">
+          <div className="seg" role="group" aria-label="What this e-Transfer is">
+            <button type="button" aria-pressed={splitAs === "parts"} onClick={() => setSplitAs("parts")}>
+              One e-Transfer, several things
+            </button>
+            <button type="button" aria-pressed={splitAs === "cash"} onClick={() => setSplitAs("cash")}>
+              Cash Chuck collected
+            </button>
+          </div>
           <p className="small">
-            Use this when someone (like Chuck) collected cash and sent it as one e-Transfer, for one tenant or
-            several. Each row becomes a cash payment for that tenant. Unlike Match, this doesn&apos;t teach the site to
-            send the sender&apos;s future e-Transfers to that tenancy.
+            {splitAs === "parts"
+              ? "Use this when one e-Transfer pays for more than one thing, e.g. rent, a last month's rent top-up and utilities. Each row becomes its own payment, with its type."
+              : "Use this when someone (like Chuck) collected cash and sent it as one e-Transfer, for one tenant or several. Each row becomes a cash payment for that tenant."}{" "}
+            Unlike Match, this doesn&apos;t teach the site to send the sender&apos;s future e-Transfers to that tenancy.
           </p>
           {rows.map((r, i) => (
             <fieldset key={r.key} className="split-row">
@@ -329,7 +344,7 @@ function MatchCard({ payment, tenancies, onDone }) {
                 value={r.tenancyId}
                 onChange={(v) => setRow(r.key, { tenancyId: v })}
               />
-              <div className="row3">
+              <div className="row4">
                 <div className="field">
                   <label htmlFor={`sa-${r.key}`}>Amount</label>
                   <input
@@ -340,9 +355,21 @@ function MatchCard({ payment, tenancies, onDone }) {
                   />
                 </div>
                 <div className="field">
-                  <label htmlFor={`sm-${r.key}`}>Rent month</label>
-                  <input id={`sm-${r.key}`} type="month" value={r.month} onChange={(e) => setRow(r.key, { month: e.target.value })} />
+                  <label htmlFor={`sk-${r.key}`}>What it&apos;s for</label>
+                  <select id={`sk-${r.key}`} value={r.kind} onChange={(e) => setRow(r.key, { kind: e.target.value })}>
+                    {Object.entries(PAYMENT_KIND_LABEL).map(([k, v]) => (
+                      <option key={k} value={k}>
+                        {v}
+                      </option>
+                    ))}
+                  </select>
                 </div>
+                {r.kind === "rent" ? (
+                  <div className="field">
+                    <label htmlFor={`sm-${r.key}`}>Rent month</label>
+                    <input id={`sm-${r.key}`} type="month" value={r.month} onChange={(e) => setRow(r.key, { month: e.target.value })} />
+                  </div>
+                ) : null}
                 <div className="field split-remove">
                   {rows.length > 1 ? (
                     <button
@@ -358,17 +385,21 @@ function MatchCard({ payment, tenancies, onDone }) {
             </fieldset>
           ))}
           <div className="row2">
-            <div className="field">
-              <label htmlFor={`rb-${payment.id}`}>Cash received by</label>
-              <input id={`rb-${payment.id}`} value={receivedBy} onChange={(e) => setReceivedBy(e.target.value)} />
-            </div>
+            {splitAs === "cash" ? (
+              <div className="field">
+                <label htmlFor={`rb-${payment.id}`}>Cash received by</label>
+                <input id={`rb-${payment.id}`} value={receivedBy} onChange={(e) => setReceivedBy(e.target.value)} />
+              </div>
+            ) : (
+              <span />
+            )}
             <p className={`small split-sum${remaining ? " err" : " ok"}`} aria-live="polite">
               {money(splitTotal / 100)} of {money(payment.amount)}
               {remaining ? ` · ${money(Math.abs(remaining) / 100)} ${remaining > 0 ? "left to assign" : "too much"}` : " · adds up"}
             </p>
           </div>
           <div className="req-actions">
-            <button type="button" className="btn ghost sm" onClick={() => setRows((list) => [...list, newSplitRow(defaultMonth)])}>
+            <button type="button" className="btn ghost sm" onClick={() => setRows((list) => [...list, newSplitRow(defaultMonth, splitAs === "parts" ? list[list.length - 1]?.tenancyId || "" : "")])}>
               Add a row
             </button>
             <button type="submit" className="btn primary sm" disabled={busy}>

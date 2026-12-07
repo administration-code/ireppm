@@ -19,6 +19,7 @@ export default function RentUtilities({ tenancies, refreshKey }) {
   const [rows, setRows] = useState(null);
   const [error, setError] = useState("");
   const [show, setShow] = useState("owing");
+  const [topups, setTopups] = useState([]);
   const today = todayISO();
 
   useEffect(() => {
@@ -32,6 +33,12 @@ export default function RentUtilities({ tenancies, refreshKey }) {
         if (err) setError(/utility_collection|does not exist/i.test(err.message) ? "Run migration 0124 to switch on utilities." : "Utilities couldn't load. Refresh to try again.");
         setRows(data || []);
       });
+    // Last month's rent top-ups still owing (0125); nothing before it's run.
+    getBrowserClient()
+      .from("lmr_topup_collection")
+      .select("*")
+      .gt("outstanding", 0.005)
+      .then(({ data, error: err }) => alive && setTopups(err ? [] : data || []));
     return () => {
       alive = false;
     };
@@ -59,13 +66,13 @@ export default function RentUtilities({ tenancies, refreshKey }) {
     };
   }, [rows, today]);
 
-  if (rows && !rows.length && !error) return null;
+  if (rows && !rows.length && !topups.length && !error) return null;
 
   return (
     <section className="boxed stack" aria-labelledby="sec-utilities">
       <div className="req-top">
         <h2 id="sec-utilities" className="sec-title" style={{ margin: 0 }}>
-          Utilities
+          {rows && !rows.length && topups.length ? "Last Month's Rent Top-Ups" : "Utilities"}
         </h2>
         <div className="seg" role="group" aria-label="Show">
           <button type="button" aria-pressed={show === "owing"} onClick={() => setShow("owing")}>
@@ -141,6 +148,45 @@ export default function RentUtilities({ tenancies, refreshKey }) {
           )}
         </>
       )}
+      {topups.length ? (
+        <div className="stack" style={{ gap: 6 }}>
+          <h3 className="sub-title" style={{ margin: 0 }}>
+            Last Month&apos;s Rent Top-Ups Owing
+          </h3>
+          <p className="small" style={{ margin: 0 }}>
+            Not rent, so not arrears and never on an N4. Record the tenant&apos;s payment as &ldquo;Last month&apos;s rent deposit&rdquo; and it clears here.
+          </p>
+          <div className="table-scroll">
+            <table className="admin-table">
+              <thead>
+                <tr>
+                  <th scope="col">Tenant</th>
+                  <th scope="col">Rental unit</th>
+                  <th scope="col">Top-up</th>
+                  <th scope="col" className="r">Amount</th>
+                  <th scope="col" className="r">Paid</th>
+                  <th scope="col" className="r">Owing</th>
+                </tr>
+              </thead>
+              <tbody>
+                {topups.map((c) => {
+                  const t = byTenancy.get(c.tenancy_id);
+                  return (
+                    <tr key={c.id}>
+                      <td className="addr">{t ? primaryTenant(t) : "Unknown tenancy"}</td>
+                      <td>{t?.unit ? <Link href={`/admin/units/${t.unit.id}`}>{tenancyAddress(t)}</Link> : "—"}</td>
+                      <td className="small">{c.description || "Last month's rent top-up"}</td>
+                      <td className="r num">{money(c.amount)}</td>
+                      <td className="r num">{money(c.paid)}</td>
+                      <td className="r num owing">{money(c.outstanding)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : null}
     </section>
   );
 }

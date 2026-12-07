@@ -37,6 +37,8 @@ const REFUND_LABEL = {
 const countsTowardBalance = (p) => p.status === "matched" && p.kind === "rent";
 // Utilities (migration 0124) have their own balance: utility charges less matched utility payments.
 const isUtility = (e) => e.row.kind === "utility" && (e.type === "charge" || e.row.status === "matched");
+// Last month's rent top-ups (0125): not rent; cleared by Last month's rent deposit payments.
+const isTopupCharge = (e) => e.type === "charge" && e.row.kind === "lmr_topup";
 
 async function loadLedger(tenancyId) {
   const sb = getBrowserClient();
@@ -62,17 +64,26 @@ async function loadLedger(tenancyId) {
   );
   let running = 0;
   let utilities = 0;
+  let topups = 0;
+  const firstTopup = entries.filter(isTopupCharge).map((e) => String(e.row.created_at || e.row.period).slice(0, 10)).sort()[0];
+  const topupFrom = firstTopup ? new Date(new Date(`${firstTopup}T12:00:00`).getTime() - 30 * 86400000).toISOString().slice(0, 10) : null;
+  const paysTopup = (e) =>
+    topupFrom && e.type === "payment" && e.row.kind === "last_month_rent" && e.row.status === "matched" && e.row.method !== "last_month_applied" && e.row.received_on >= topupFrom;
   return entries.map((e) => {
+    if (isTopupCharge(e) || paysTopup(e)) {
+      topups += isTopupCharge(e) ? cents(e.row.amount) : -cents(e.row.amount);
+      return { ...e, balance: running / 100, utilities: utilities / 100, topups: Math.max(0, topups) / 100, paysTopup: !isTopupCharge(e) };
+    }
     if (e.type !== "refund" && isUtility(e)) {
       utilities += e.type === "charge" ? cents(e.row.amount) : -cents(e.row.amount);
-      return { ...e, balance: running / 100, utilities: utilities / 100 };
+      return { ...e, balance: running / 100, utilities: utilities / 100, topups: Math.max(0, topups) / 100 };
     }
     if (e.type === "charge") running += cents(e.row.amount);
     // An overpayment refund uses up the tenant's credit. A rent refund cancels that month's charge and
     // payment together, so it doesn't move the balance (the same as tenancy_balances).
     else if (e.type === "refund") running += e.row.reason === "overpaid" ? cents(e.row.amount) : 0;
     else if (countsTowardBalance(e.row)) running -= cents(e.row.amount);
-    return { ...e, balance: running / 100, utilities: utilities / 100 };
+    return { ...e, balance: running / 100, utilities: utilities / 100, topups: Math.max(0, topups) / 100 };
   });
 }
 
@@ -100,14 +111,17 @@ function owingItems(entries) {
   const label = (c) => {
     if (c.kind === "rent") return "rent";
     if (c.kind === "utility") return "utilities";
+    if (c.kind === "lmr_topup") return "last month's rent top-up";
     const d = String(c.description || "").split(/[(:]/)[0].trim();
     return d ? (d.length > 40 ? `${d.slice(0, 38)}…` : d) : (CHARGE_KIND_LABEL[c.kind] || "charge").toLowerCase();
   };
   const today = todayISO();
+  const topupPool = entries.filter((e) => e.paysTopup).reduce((s, e) => s + cents(e.row.amount), 0);
   return [
-    ...allocate(charges.filter((c) => c.kind !== "utility" && c.period <= today), rentPool),
+    ...allocate(charges.filter((c) => c.kind !== "utility" && c.kind !== "lmr_topup" && c.period <= today), rentPool),
+    ...allocate(charges.filter((c) => c.kind === "lmr_topup"), topupPool),
     ...allocate(charges.filter((c) => c.kind === "utility"), utilPool),
-  ].map(({ c, left }) => ({ amount: left / 100, text: `${label(c)}, ${monthShort(c.period)}`, utility: c.kind === "utility" }));
+  ].map(({ c, left }) => ({ amount: left / 100, text: `${label(c)}, ${monthShort(c.period)}`, utility: c.kind === "utility" || c.kind === "lmr_topup" }));
 }
 
 const chargeLabel = (c) => c.description || `${CHARGE_KIND_LABEL[c.kind] || "Charge"}, ${monthLabel(c.period)}`;
@@ -151,6 +165,8 @@ export default function RentLedger({ tenancy }) {
   const utilitiesOwed = entries.length ? entries[entries.length - 1].utilities || 0 : 0;
   const owing = owingItems(entries);
   const hasUtilities = entries.some((e) => e.type !== "refund" && e.row.kind === "utility");
+  const topupsOwed = entries.length ? entries[entries.length - 1].topups || 0 : 0;
+  const hasTopups = entries.some(isTopupCharge);
 
   async function remove(entry) {
     const table = entry.type === "charge" ? "rent_charges" : "payments";
@@ -174,6 +190,11 @@ export default function RentLedger({ tenancy }) {
             {cents(balance) > 0 ? `Owes ${money(balance)}` : cents(balance) < 0 ? `In credit ${money(-balance)}` : "Paid up"}
           </span>
         ) : null}
+        {!loading && hasTopups ? (
+          <span className={`num ledger-balance${cents(topupsOwed) > 0 ? " owing" : ""}`}>
+            LMR top-up: {cents(topupsOwed) > 0 ? `owes ${money(topupsOwed)}` : "paid"}
+          </span>
+        ) : null}
         {!loading && hasUtilities ? (
           <span className={`num ledger-balance${cents(utilitiesOwed) > 0 ? " owing" : ""}`}>
             Utilities: {cents(utilitiesOwed) > 0 ? `owes ${money(utilitiesOwed)}` : cents(utilitiesOwed) < 0 ? `in credit ${money(-utilitiesOwed)}` : "paid up"}
@@ -190,7 +211,7 @@ export default function RentLedger({ tenancy }) {
               {money(o.amount)} – {o.text}
             </span>
           ))}
-          {owing.some((o) => o.utility) ? <span className="sub-line">Utilities aren&apos;t rent arrears and can&apos;t go on an N4.</span> : null}
+          {owing.some((o) => o.utility) ? <span className="sub-line">Utilities and last month&apos;s rent top-ups aren&apos;t rent arrears and can&apos;t go on an N4.</span> : null}
         </p>
       ) : null}
 
@@ -248,7 +269,7 @@ export default function RentLedger({ tenancy }) {
                 }
                 const isCharge = e.type === "charge";
                 const utility = e.row.kind === "utility";
-                const counted = isCharge || countsTowardBalance(e.row) || (utility && e.row.status === "matched");
+                const counted = isCharge || countsTowardBalance(e.row) || (utility && e.row.status === "matched") || e.paysTopup;
                 return (
                   <Fragment key={e.key}>
                     <tr className={!counted ? "muted-row" : undefined}>
@@ -261,6 +282,10 @@ export default function RentLedger({ tenancy }) {
                             <ClearedTag kind="payment" row={e.row} clearing={clearing} />
                           </>
                         ) : null}
+                        {e.row.kind === "lmr_topup" && isCharge ? (
+                          <span className="sub-line small">Last month&apos;s rent top-up: not rent. Cleared by a Last month&apos;s rent deposit payment.</span>
+                        ) : null}
+                        {e.paysTopup ? <span className="sub-line small">Held as last month&apos;s rent; pays the top-up</span> : null}
                         {utility && (isCharge || e.row.status === "matched") ? (
                           <span className="sub-line small">
                             Utilities, kept separate from rent{isCharge && e.row.due_on ? ` · due ${shortDate(e.row.due_on)}` : ""}
@@ -477,6 +502,12 @@ function ChargeForm({ tenancyId, charge, onCancel, onSaved }) {
           </div>
         ) : null}
       </div>
+      {form.kind === "lmr_topup" ? (
+        <p className="small" style={{ margin: 0 }}>
+          A last month&apos;s rent top-up isn&apos;t rent: it&apos;s left out of rent arrears and N4s, and it&apos;s cleared when the tenant&apos;s payment is recorded as
+          &ldquo;Last month&apos;s rent deposit&rdquo;.
+        </p>
+      ) : null}
       {form.kind === "utility" ? (
         <p className="small" style={{ margin: 0 }}>
           Utilities are kept separate from rent: they don&apos;t count as rent arrears, and the tenant&apos;s utility payments (What it&apos;s for: Utilities) are passed to the landlord on the statement.

@@ -28,11 +28,12 @@ export const CHARGE_KIND_LABEL = {
   chargeback: "Chargeback",
   fee: "Fee",
   utility: "Utilities",
+  lmr_topup: "Last month's rent top-up",
   other: "Other",
 };
 
 // Charge kinds staff can add by hand (rent charges come from generate_rent_charges).
-export const MANUAL_CHARGE_KINDS = ["opening_balance", "chargeback", "fee", "utility", "other"];
+export const MANUAL_CHARGE_KINDS = ["opening_balance", "chargeback", "fee", "utility", "lmr_topup", "other"];
 
 export const CURRENT_STATUSES = ["upcoming", "active", "notice"];
 
