@@ -168,6 +168,7 @@ function EditJob({ j, onCancel, onSaved }) {
   async function save(e) {
     e.preventDefault();
     setError("");
+    if ((f.no_charge || !(Number(f.price) > 0)) && !window.confirm("Are you sure you want to mark this as completed with a $0 charge?\n\nIRep won't pay you or bill the landlord for it.")) return;
     setBusy(true);
     const out = await call("POST", { id: j.id, ...f });
     setBusy(false);

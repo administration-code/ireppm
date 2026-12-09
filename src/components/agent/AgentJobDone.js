@@ -68,6 +68,7 @@ export default function AgentJobDone({ job, userId, done, estimate, onDone }) {
       if (!(Number(f.price) > 0)) return setErr("Enter your estimate.");
     }
     if (mode === "non_issue" && f.notes.trim().length < 5) return setErr("Say what you found.");
+    if (mode === "fixed" && (f.no_charge || !(Number(f.price) > 0)) && !window.confirm("Are you sure you want to mark this as completed with a $0 charge?\n\nIRep won't pay you or bill the landlord for it.")) return;
     setBusy(true);
     setErr("");
     const sb = getBrowserClient();

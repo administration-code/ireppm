@@ -56,6 +56,7 @@ export default function AgentMaintenanceForm({ userId, onLogged }) {
     const estProblem = review ? null : estimateProblem(form.est_repair, "repair estimate") || estimateProblem(form.est_replace, "replacement cost");
     if (estProblem) return setError(estProblem);
     if (review && !form.no_charge && !(Number(form.price) > 0)) return setError("Enter your price, or tap No charge.");
+    if (review && form.no_charge && !window.confirm("Are you sure you want to mark this as completed with a $0 charge?\n\nIRep won't pay you or bill the landlord for it.")) return;
     setBusy(true);
     const sb = getBrowserClient();
     let photos = [];
