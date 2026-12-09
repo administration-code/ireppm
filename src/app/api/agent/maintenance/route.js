@@ -181,8 +181,18 @@ export async function POST(request) {
     return NextResponse.json({ error: "We couldn't save that. Try again." }, { status: 500 });
   }
   if (review) {
-    const { jobDoneAlert } = await import("@/lib/job-done");
+    const { jobDoneAlert, notifyPartner } = await import("@/lib/job-done");
     await jobDoneAlert(partner, { id: created.id, title, where: property.address, doneOn, notes: description, price: noCharge ? 0 : price, photos: photos.length });
+    const amount = noCharge ? "No charge" : `$${price.toFixed(2)}`;
+    await notifyPartner(sb, partner.id, {
+      title: "Job done: sent to the office",
+      body: `${title} · ${property.address} · ${noCharge ? "no charge" : `${amount} before HST`}. You can still change it under Work Orders until IRep reviews it.`,
+      url: "/agent/work-orders",
+      tag: `done-${created.id}`,
+      heading: "Job Done: Sent for Review",
+      intro: "Thanks. IRep has your job and will review it. Until then you can change the price, date or notes under Work Orders in your portal.",
+      rows: [["Job", title], ["Where", property.address], ["Finished", doneOn], ["What you did", description], ["Your price before HST", amount]],
+    });
   }
   return NextResponse.json({ id: created.id });
 }

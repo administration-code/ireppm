@@ -8,6 +8,15 @@ import { CHARGE_TO, PHOTO_BUCKET, SIGNED_PHOTO_SECONDS, isVideo } from "@/lib/ma
 import { shortDate } from "@/lib/rent";
 
 const HST = 13;
+// Tells the partner his job was approved and what went on his pay (phone and email).
+async function tellPartner(id) {
+  const { data } = await getBrowserClient().auth.getSession();
+  await fetch("/api/admin/maintenance-approved", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${data?.session?.access_token || ""}` },
+    body: JSON.stringify({ id }),
+  }).catch(() => null);
+}
 const billedFor = (price, chargeTo) => (Number(price) > 0 ? (chargeTo === "irep" ? Number(price) : Math.round(Number(price) * (100 + HST)) / 100) : 0);
 const COLS =
   "id, title, vendor_outcome, status, urgency, charge_to, owner_approval, estimated_cost, photos, vendor_done_at, vendor_done_on, vendor_notes, vendor_price, vendor_hst, partner:partners(name), unit:units(label, property:properties(address))";
@@ -64,6 +73,7 @@ function NonIssue({ r, onDone }) {
     setBusy(false);
     if (error) return setMsg("That didn't save. Try again.");
     refreshStaffCounts();
+    await tellPartner(r.id);
     onDone();
   }
   return (
@@ -108,6 +118,7 @@ function Review({ r, onDone }) {
     setBusy(false);
     if (error) return setMsg(/locked/i.test(error.message || "") ? "That month is locked. Unlock it or change the date." : "That didn't save. Try again.");
     refreshStaffCounts();
+    await tellPartner(r.id);
     // Billed separately (approved inspection work): the invoice is drafted from his price; send it from here.
     if (chargeTo === "owner_invoice") return setInvoiceReady(true);
     onDone();

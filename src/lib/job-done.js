@@ -3,6 +3,7 @@ import { mailer, mailConfigured } from "@/lib/mailer";
 import { renderEmail, renderText } from "@/lib/staff-alerts";
 import { SITE } from "@/lib/site";
 import { money } from "@/lib/format";
+import { pushTo } from "@/lib/push";
 const DEFAULT_HST_PERCENT = 13; // Ontario HST, as in admin-properties
 
 // "Job done" from the Agent Portal (0086): the partner reports the date, what they did, their price before HST
@@ -59,6 +60,124 @@ export async function markJobDone(sb, partner, input) {
 
   const place = [job.unit?.property?.address, job.unit?.label].filter(Boolean).join(", ");
   await jobDoneAlert(partner, { id, title: job.title, where: place, doneOn, notes, price: noCharge ? 0 : price, photos: after.length });
+  // His own confirmation, phone and email, with what he submitted.
+  await notifyPartner(sb, partner.id, {
+    title: "Job done: sent to the office",
+    body: `${job.title} · ${place} · ${noCharge ? "no charge" : `${money(price)} before HST`}. You can still change it under Work Orders until IRep reviews it.`,
+    url: "/agent/work-orders",
+    tag: `done-${id}`,
+    heading: "Job Done: Sent for Review",
+    intro: "Thanks. IRep has your job and will review it. Until then you can change the price, date or notes under Work Orders in your portal.",
+    rows: [["Job", job.title], ["Where", place], ["Finished", doneOn], ["What you did", notes], ["Your price before HST", noCharge ? "No charge" : money(price)]],
+  });
+  return { ok: true };
+}
+
+// A partner's phone notification and email (partners.email).
+export async function notifyPartner(sb, partnerId, { title, body, url, tag, heading, intro, rows }) {
+  await pushTo(sb, { partnerId }, { title, body, url, tag }).catch(() => null);
+  const { data: p } = await sb.from("partners").select("name, email").eq("id", partnerId).maybeSingle();
+  if (!p?.email || !mailConfigured()) return;
+  const link = { href: `${SITE.url}${url}`, label: "Open Work Orders" };
+  await mailer()
+    .emails.send({
+      from: "IRep Property Management <alerts@ireppm.ca>",
+      to: [p.email],
+      replyTo: SITE.email,
+      subject: `${title}`.slice(0, 150),
+      html: renderEmail({ heading, intro: `Hi ${String(p.name || "").split(" ")[0] || "there"}, ${intro.charAt(0).toLowerCase()}${intro.slice(1)}`, rows, link }),
+      text: renderText({ heading, rows, link }),
+    })
+    .catch((err) => console.error("[job-done] partner email failed:", err?.message || err));
+}
+
+const placeOf = (j) => [j.unit?.property?.address, j.unit?.label && j.unit.label !== "Whole property" ? j.unit.label : ""].filter(Boolean).join(", ");
+
+// His Work Orders page: jobs waiting for IRep's review (he can still change them), and finished ones.
+export async function partnerWorkOrders(sb, partnerId) {
+  const cols = "id, title, status, vendor_done_at, vendor_done_on, vendor_notes, vendor_price, vendor_hst, partner_pay, partner_hst, completed_at, unit:units(label, property:properties(address))";
+  const since = new Date(Date.now() - 400 * 86400000).toISOString();
+  const [{ data: waiting }, { data: done }] = await Promise.all([
+    sb.from("maintenance_requests").select(cols).eq("partner_id", partnerId).not("vendor_done_at", "is", null).not("status", "in", "(completed,cancelled)").order("vendor_done_at", { ascending: false }),
+    sb.from("maintenance_requests").select(cols).eq("partner_id", partnerId).eq("status", "completed").gte("completed_at", since).order("completed_at", { ascending: false }).limit(300),
+  ]);
+  const view = (j) => ({
+    id: j.id,
+    title: j.title,
+    where: placeOf(j),
+    done_on: j.vendor_done_on,
+    notes: j.vendor_notes || "",
+    price: j.vendor_price != null ? Number(j.vendor_price) : null,
+    hst: Boolean(j.vendor_hst),
+    pay: j.partner_pay != null ? Number(j.partner_pay) : null,
+    pay_hst: Boolean(j.partner_hst),
+    completed_at: j.completed_at,
+  });
+  return { waiting: (waiting || []).map(view), history: (done || []).map(view) };
+}
+
+// He changes a job he marked done, until IRep completes it. Staff are told what changed.
+export async function updateJobDone(sb, partner, input) {
+  const id = String(input?.id || "");
+  const doneOn = String(input?.done_on || "");
+  const notes = String(input?.notes || "").trim().slice(0, 2000);
+  const noCharge = Boolean(input?.no_charge);
+  const price = noCharge ? 0 : Number(input?.price);
+  if (!ISO.test(doneOn) || doneOn > torontoToday()) return { error: "Choose the date you finished it." };
+  if (notes.length < 5) return { error: "Say what you did." };
+  if (!noCharge && !(price > 0 && price < 100000)) return { error: "Enter your price before HST, or tick No charge." };
+  const { data: job } = await sb
+    .from("maintenance_requests")
+    .select("id, title, status, partner_id, vendor_done_at, vendor_done_on, vendor_notes, vendor_price, unit:units(label, property:properties(address))")
+    .eq("id", id)
+    .maybeSingle();
+  if (!job || job.partner_id !== partner.id || !job.vendor_done_at) return { error: "That job wasn't found." };
+  if (["completed", "cancelled"].includes(job.status)) return { error: "IRep has already reviewed that job, so it can't be changed here. Ask Rosie." };
+  const { data: pt } = await sb.from("partners").select("charges_hst").eq("id", partner.id).maybeSingle();
+  const { error } = await sb
+    .from("maintenance_requests")
+    .update({ vendor_done_on: doneOn, vendor_notes: notes, vendor_price: noCharge ? 0 : price, vendor_hst: noCharge ? false : pt?.charges_hst !== false })
+    .eq("id", id)
+    .not("status", "in", "(completed,cancelled)");
+  if (error) return { error: "That didn't save. Try again." };
+  const changes = [
+    Number(job.vendor_price || 0) !== (noCharge ? 0 : price) ? ["Price before HST", `${money(job.vendor_price || 0)} → ${noCharge ? "No charge" : money(price)}`] : null,
+    job.vendor_done_on !== doneOn ? ["Finished", `${job.vendor_done_on} → ${doneOn}`] : null,
+    (job.vendor_notes || "") !== notes ? ["What he did", notes] : null,
+  ].filter(Boolean);
+  if (changes.length)
+    await staffAlert({
+      subject: `${partner.name || "Chuck"} changed a job: ${job.title}`,
+      heading: "Job Done Changed",
+      intro: `${partner.name || "A partner"} changed a job he'd marked done. It's still waiting for your review.`,
+      rows: [["Job", job.title], ["Where", placeOf(job)], ...changes],
+      link: { href: "https://ireppm.ca/admin/maintenance/done", label: "Review and complete" },
+    });
+  return { ok: true };
+}
+
+// Staff completed (approved or closed) his job: tell him the amount that went on his pay.
+export async function jobApprovedNotice(sb, id) {
+  const { data: j } = await sb
+    .from("maintenance_requests")
+    .select("id, title, status, partner_id, vendor_price, partner_pay, partner_hst, unit:units(label, property:properties(address))")
+    .eq("id", id)
+    .maybeSingle();
+  if (!j?.partner_id || j.status !== "completed") return { skipped: true };
+  const pay = Number(j.partner_pay || 0);
+  const changed = j.vendor_price != null && Math.round(Number(j.vendor_price) * 100) !== Math.round(pay * 100);
+  const amount = pay > 0 ? `${money(pay)}${j.partner_hst ? " + HST" : ""}` : "no charge";
+  await notifyPartner(sb, j.partner_id, {
+    title: changed ? "Job approved, amount changed" : "Job approved",
+    body: `${j.title} · ${placeOf(j)} · ${amount} on your pay${changed ? ` (you entered ${money(j.vendor_price)})` : ""}.`,
+    url: "/agent/work-orders",
+    tag: `approved-${j.id}`,
+    heading: changed ? "Job Approved: Amount Changed" : "Job Approved",
+    intro: changed
+      ? `IRep approved your job and changed the amount from ${money(j.vendor_price)} to ${pay > 0 ? money(pay) : "no charge"}. Ask Rosie if you have questions.`
+      : "IRep approved your job. It's on your pay.",
+    rows: [["Job", j.title], ["Where", placeOf(j)], ["On your pay", amount], ...(changed ? [["You entered", money(j.vendor_price)]] : [])],
+  });
   return { ok: true };
 }
 

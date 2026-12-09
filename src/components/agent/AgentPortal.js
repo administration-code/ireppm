@@ -169,6 +169,9 @@ export default function AgentPortal() {
           <Link className="btn primary sm" href="/agent/complaint">
             Complaints
           </Link>
+          <Link className="btn primary sm" href="/agent/work-orders">
+            Work Orders
+          </Link>
           <Link className="btn ghost sm" href="/agent/pay">
             Your pay and tax statement
           </Link>
