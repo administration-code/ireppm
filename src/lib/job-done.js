@@ -131,8 +131,10 @@ export async function updateJobDone(sb, partner, input) {
     .select("id, title, status, partner_id, vendor_done_at, vendor_done_on, vendor_notes, vendor_price, unit:units(label, property:properties(address))")
     .eq("id", id)
     .maybeSingle();
-  if (!job || job.partner_id !== partner.id || !job.vendor_done_at) return { error: "That job wasn't found." };
-  if (["completed", "cancelled"].includes(job.status)) return { error: "IRep has already reviewed that job, so it can't be changed here. Ask Rosie." };
+  if (!job || job.partner_id !== partner.id) return { error: "That job wasn't found." };
+  if (job.status === "cancelled") return { error: "That job was cancelled." };
+  if (job.status === "completed") return editCompletedJob(sb, partner, id, { notes, price: noCharge ? 0 : price });
+  if (!job.vendor_done_at) return { error: "That job wasn't found." };
   const { data: pt } = await sb.from("partners").select("charges_hst").eq("id", partner.id).maybeSingle();
   const { error } = await sb
     .from("maintenance_requests")
@@ -370,4 +372,66 @@ export async function landlordBookings(sb, partnerId, partnerName = "") {
     for (const j of list) out[j.id] = { name: owner.name || "", email: owner.email, subject: `Booking the approved work at ${address}`, body };
   }
   return out;
+}
+
+// He changes a job IRep already completed: his notes and his price (his pay). The landlord's charge
+// follows his new price (plus HST) only when it's safe: billed on the statement, at the standard markup,
+// and that statement month isn't fully paid out or locked. Otherwise only his pay changes and staff are
+// told to sort out the landlord's side. Staff are always emailed what changed.
+async function editCompletedJob(sb, partner, id, { notes, price }) {
+  const { data: job } = await sb
+    .from("maintenance_requests")
+    .select("id, title, partner_id, charge_to, vendor_notes, vendor_price, partner_pay, partner_hst, actual_cost, statement_period, unit:units(label, property_id, property:properties(address))")
+    .eq("id", id)
+    .maybeSingle();
+  if (!job || job.partner_id !== partner.id) return { error: "That job wasn't found." };
+  const oldPay = Number(job.partner_pay ?? job.vendor_price ?? 0);
+  const payChanged = Math.round(oldPay * 100) !== Math.round(price * 100);
+  const notesChanged = (job.vendor_notes || "") !== notes;
+  if (!payChanged && !notesChanged) return { ok: true };
+
+  let landlord = "No change to the landlord's charge.";
+  let newCost = null;
+  if (payChanged) {
+    const standard = job.charge_to === "owner" && Math.round(Number(job.actual_cost || 0) * 100) === Math.round(billedFor(oldPay, job.charge_to, job.partner_hst !== false) * 100);
+    let paidOut = false;
+    if (job.statement_period && job.unit?.property_id) {
+      const [{ data: t }, { data: po }] = await Promise.all([
+        sb.from("owner_statement_totals").select("to_pay").eq("property_id", job.unit.property_id).eq("period", job.statement_period).maybeSingle(),
+        sb.from("owner_payouts").select("id").eq("property_id", job.unit.property_id).eq("period", job.statement_period).limit(1),
+      ]);
+      paidOut = (po || []).length > 0 && Number(t?.to_pay || 0) <= 0.005;
+    }
+    if (job.charge_to === "irep") landlord = "IRep pays for this job, so there's no landlord charge to change.";
+    else if (job.charge_to !== "owner") landlord = "The landlord was billed separately (invoice): check the invoice.";
+    else if (!standard) landlord = `The landlord's charge (${money(job.actual_cost || 0)}) was set by staff, so it wasn't changed. Check it.`;
+    else if (paidOut) landlord = `That statement month is already paid out, so the landlord's charge (${money(job.actual_cost || 0)}) wasn't changed. Adjust it on the next statement if needed.`;
+    else newCost = billedFor(price, job.charge_to, job.partner_hst !== false);
+  }
+
+  const base = { vendor_notes: notes, ...(payChanged ? { vendor_price: price, partner_pay: price } : {}) };
+  let { error } = await sb.from("maintenance_requests").update(newCost != null ? { ...base, actual_cost: newCost } : base).eq("id", id);
+  if (error && newCost != null) {
+    // The statement month is locked: change his pay only.
+    ({ error } = await sb.from("maintenance_requests").update(base).eq("id", id));
+    landlord = `The landlord's statement month is locked, so their charge (${money(job.actual_cost || 0)}) wasn't changed. Adjust it if needed.`;
+    newCost = null;
+  }
+  if (error) return { error: /locked/i.test(error.message || "") ? "That month is locked, so it can't be changed. Ask Rosie." : "That didn't save. Try again." };
+  if (newCost != null) landlord = `The landlord's charge changed from ${money(job.actual_cost || 0)} to ${money(newCost)}.`;
+
+  await staffAlert({
+    subject: `${partner.name || "Chuck"} changed a finished job: ${job.title}`,
+    heading: "Finished Job Changed",
+    intro: `${partner.name || "A partner"} changed a job IRep had already completed.`,
+    rows: [
+      ["Job", job.title],
+      ["Where", placeOf(job)],
+      ...(payChanged ? [["His pay (before HST)", `${money(oldPay)} → ${price > 0 ? money(price) : "No charge"}`]] : []),
+      ...(notesChanged ? [["What he did", notes]] : []),
+      ["Landlord", landlord],
+    ],
+    link: { href: `https://ireppm.ca/admin/maintenance/${id}`, label: "Open the request" },
+  });
+  return { ok: true, landlord };
 }

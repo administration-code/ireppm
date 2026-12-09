@@ -114,7 +114,7 @@ export default function AgentWorkOrders() {
           Finished Work Orders
         </h2>
         <p className="small" style={{ margin: 0 }}>
-          Approved by IRep, with the amount that went on your pay. See <Link href="/agent/pay">Your Pay</Link> for payments and your tax statement.
+          Approved by IRep, with the amount that went on your pay. Tap Change to fix your price or notes. See <Link href="/agent/pay">Your Pay</Link> for payments and your tax statement.
         </p>
         {!byMonth.length ? (
           <p className="small">No finished work orders yet.</p>
@@ -134,7 +134,23 @@ export default function AgentWorkOrders() {
                     </tr>
                   </thead>
                   <tbody>
-                    {g.jobs.map((j) => (
+                    {g.jobs.map((j) =>
+                      editing === j.id ? (
+                        <tr key={j.id}>
+                          <td colSpan={3}>
+                            <EditJob
+                              j={j}
+                              finished
+                              onCancel={() => setEditing("")}
+                              onSaved={(text) => {
+                                setEditing("");
+                                setMsg({ ok: true, text });
+                                load();
+                              }}
+                            />
+                          </td>
+                        </tr>
+                      ) : (
                       <tr key={j.id}>
                         <td>{shortDate(String(j.completed_at || j.done_on).slice(0, 10))}</td>
                         <td>
@@ -147,9 +163,13 @@ export default function AgentWorkOrders() {
                         <td className="r num">
                           {Number(j.pay) > 0 ? money(j.pay) : "No charge"}
                           {Number(j.pay) > 0 && j.pay_hst ? <span className="small sub-line">+ HST</span> : null}
+                          <button type="button" className="link-btn small" onClick={() => (setMsg({ ok: false, text: "" }), setEditing(j.id))}>
+                            Change
+                          </button>
                         </td>
                       </tr>
-                    ))}
+                      )
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -161,8 +181,9 @@ export default function AgentWorkOrders() {
   );
 }
 
-function EditJob({ j, onCancel, onSaved }) {
-  const [f, setF] = useState({ done_on: j.done_on || today(), notes: j.notes || "", price: Number(j.price) > 0 ? String(j.price) : "", no_charge: !(Number(j.price) > 0) });
+function EditJob({ j, finished = false, onCancel, onSaved }) {
+  const start = finished ? (j.pay ?? j.price) : j.price;
+  const [f, setF] = useState({ done_on: j.done_on || String(j.completed_at || "").slice(0, 10) || today(), notes: j.notes || "", price: Number(start) > 0 ? String(start) : "", no_charge: !(Number(start) > 0) });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function save(e) {
@@ -173,16 +194,22 @@ function EditJob({ j, onCancel, onSaved }) {
     const out = await call("POST", { id: j.id, ...f });
     setBusy(false);
     if (out.error) return setError(out.error);
-    onSaved("Saved. The office has been told what changed.");
+    onSaved(finished ? `Saved. The office has been told. ${out.landlord || ""}`.trim() : "Saved. The office has been told what changed.");
   }
   return (
     <form className="boxed stack" style={{ gap: 10 }} onSubmit={save} noValidate>
       <b>{j.title}</b>
       <span className="small">{j.where}</span>
-      <div className="field">
-        <label htmlFor={`wd-${j.id}`}>Date you finished</label>
-        <input id={`wd-${j.id}`} type="date" max={today()} value={f.done_on} onChange={(e) => setF((s) => ({ ...s, done_on: e.target.value }))} />
-      </div>
+      {finished ? (
+        <p className="small" style={{ margin: 0 }}>
+          IRep already approved this job. Changing your price changes your pay, and the landlord&apos;s charge if their statement isn&apos;t paid out yet. The office is told what you changed.
+        </p>
+      ) : (
+        <div className="field">
+          <label htmlFor={`wd-${j.id}`}>Date you finished</label>
+          <input id={`wd-${j.id}`} type="date" max={today()} value={f.done_on} onChange={(e) => setF((s) => ({ ...s, done_on: e.target.value }))} />
+        </div>
+      )}
       <div className="field">
         <label htmlFor={`wn-${j.id}`}>What you did</label>
         <textarea id={`wn-${j.id}`} rows={3} value={f.notes} onChange={(e) => setF((s) => ({ ...s, notes: e.target.value }))} />
