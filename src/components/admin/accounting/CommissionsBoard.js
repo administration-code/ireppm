@@ -13,6 +13,7 @@ import {
 import { monthLabel, shortDate, todayISO } from "@/lib/rent";
 import YearSelect from "@/components/YearSelect";
 import AccountingTabs from "./AccountingTabs";
+import StaffPayDeductions from "./StaffPayDeductions";
 
 const n = (v) => Number(v || 0);
 const m2 = (v) => n(v).toFixed(2);
@@ -107,6 +108,7 @@ export default function CommissionsBoard({ year: yearProp }) {
           <MonthsTable data={data} year={year} onChange={refresh} />
           <SplitsList splits={data.splits} />
           <PaymentsList payments={data.payments} year={year} onChange={refresh} />
+          <StaffPayDeductions />
         </>
       ) : null}
     </div>

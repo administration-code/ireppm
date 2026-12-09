@@ -8,13 +8,13 @@ import { docusignApi } from "@/lib/signatures";
 import { blockedReason, useDocusignStatus } from "@/lib/use-docusign-status";
 
 // getForm() returns the form object, or throws an Error with a message for staff.
-export default function SendButtons({ kind, getForm, onCancel }) {
+export default function SendButtons({ kind, getForm, onCancel, hold = "" }) {
   const router = useRouter();
   const status = useDocusignStatus();
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [errorId, setErrorId] = useState("");
-  const blocked = blockedReason(status, kind);
+  const blocked = hold || blockedReason(status, kind);
 
   async function submit(mode) {
     setError("");

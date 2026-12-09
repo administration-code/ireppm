@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import SendButtons from "@/components/admin/signatures/SendButtons";
+import { money } from "@/lib/format";
 import { addDays, n4RentPeriods, todayIso } from "@/lib/signatures";
 import { baseFields, placeOf, tenantNamesOf } from "@/lib/signature-context";
 
@@ -52,21 +53,36 @@ export default function NFormForm({ kind, ctx }) {
       }
       return next;
     });
-  // N4: fill the rent owing from the ledger (rent only, never utilities or other charges).
+  // N4: fill the rent owing from the ledger (same oldest-first allocation as the ledger's Owing line; rent only).
   const [fillMsg, setFillMsg] = useState("");
+  const [ledger, setLedger] = useState(null); // { n4Owing, ledgerOwing, excluded }
   async function fillFromLedger() {
     if (!f.tenancy_id) return setFillMsg("Start this notice from a tenancy to fill it from the ledger.");
     setFillMsg("Filling…");
     try {
-      const rows = await n4RentPeriods(f.tenancy_id);
-      if (!rows.length) return setFillMsg("No rent is owing on the ledger. Utilities and other charges can't go on an N4.");
-      const total = rows.reduce((sum, r) => sum + Math.round(Number(r.owing) * 100), 0) / 100;
-      setF((s) => ({ ...s, periods: rows, amount_owing: String(total) }));
-      setFillMsg("Filled from the rent ledger: rent only. Utilities, deposits and other charges are left out because an N4 can only claim rent.");
+      const out = await n4RentPeriods(f.tenancy_id);
+      setLedger(out);
+      if (!out.rows.length) return setFillMsg("No rent is owing on the ledger. Utilities and other charges can't go on an N4.");
+      setF((s) => ({ ...s, periods: out.rows, amount_owing: String(out.n4Owing) }));
+      setFillMsg(
+        `Filled from the rent ledger (oldest month paid first): ${money(out.n4Owing)} rent owing.` +
+          (out.excluded > 0 ? ` ${money(out.excluded)} of other charges on the ledger is left out because an N4 can only claim rent.` : "")
+      );
     } catch {
       setFillMsg("The ledger couldn't load. Fill the rows in by hand.");
     }
   }
+  // The notice has to match the ledger: the rows must add up to the total, and the total to the ledger's rent owing.
+  const cents = (v) => Math.round(Number(v || 0) * 100);
+  const rowsTotal = f.periods.reduce((s, r) => s + cents(r.owing), 0);
+  const mismatch =
+    kind !== "N4"
+      ? ""
+      : f.amount_owing && rowsTotal !== cents(f.amount_owing)
+        ? `The periods add up to ${money(rowsTotal / 100)}, but the total owing says ${money(Number(f.amount_owing))}.`
+        : ledger && cents(f.amount_owing) !== Math.round(ledger.n4Owing * 100)
+          ? `The total owing (${money(Number(f.amount_owing || 0))}) doesn't match the rent ledger (${money(ledger.n4Owing)} rent owing). Fill From Rent Ledger, or fix the ledger first.`
+          : "";
   useEffect(() => {
     if (kind === "N4" && f.tenancy_id) fillFromLedger();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -77,6 +93,7 @@ export default function NFormForm({ kind, ctx }) {
 
   const getForm = () => {
     if (!f.tenancy_id) throw new Error("Start this notice from a tenancy so it's linked correctly.");
+    if (mismatch) throw new Error(`${mismatch} The N4 must match the ledger before it goes to DocuSign.`);
     return f;
   };
 
@@ -151,6 +168,11 @@ export default function NFormForm({ kind, ctx }) {
             </button>
             {fillMsg ? <span className="small">{fillMsg}</span> : null}
           </div>
+          {mismatch ? (
+            <div className="warnbox" role="alert">
+              {mismatch} Review in DocuSign is blocked until they match.
+            </div>
+          ) : null}
           {f.periods.map((p, i) => (
             <div className="sig-period" key={i}>
               <div className="field">
@@ -252,7 +274,7 @@ export default function NFormForm({ kind, ctx }) {
         </fieldset>
       ) : null}
 
-      <SendButtons kind={kind} getForm={getForm} />
+      <SendButtons kind={kind} getForm={getForm} hold={mismatch ? "Fix the amount owing first (see the warning above)." : ""} />
       <p className="small">Once it&apos;s signed, serve it from the request page and record the service there.</p>
     </form>
   );

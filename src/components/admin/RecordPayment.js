@@ -17,6 +17,7 @@ import {
   primaryTenant,
   recordFirstAndLast,
   todayISO,
+  STAFF_PAY_PEOPLE,
 } from "@/lib/rent";
 import RentNav, { RentHead } from "./RentNav";
 import TenancyPicker from "./TenancyPicker";
@@ -30,6 +31,7 @@ const blank = (tenancyId = "") => ({
   month: "",
   payer: "",
   receivedBy: "",
+  staffPerson: "chuck",
   notes: "",
   first: "",
   firstMonth: "",
@@ -180,13 +182,15 @@ export default function RecordPayment({ tenancyId = "" }) {
         period: periodOf(form.month),
         payer_name: form.payer.trim() || null,
         received_by: form.method === "cash" ? form.receivedBy.trim() || null : null,
+        ...(form.method === "staff_pay" ? { staff_person: form.staffPerson } : {}),
         notes: form.notes.trim() || null,
         source: "manual",
       })
       .select("id, amount")
       .single();
     setBusy(false);
-    if (insError || !data) return setError("That payment didn't save. Try again.");
+    if (insError || !data)
+      return setError(/staff_pay|staff_person/.test(insError?.message || "") ? "Run migration 0126 to record rent deducted from staff pay." : "That payment didn't save. Try again.");
     const t = tenancies.find((x) => x.id === form.tenancyId);
     setSaved({ id: data.id, text: `Saved ${money(data.amount)} from ${t ? primaryTenant(t) : "the tenant"}.` });
     setForm(blank());
@@ -289,6 +293,21 @@ export default function RecordPayment({ tenancyId = "" }) {
               </div>
             </div>
           </fieldset>
+        ) : null}
+        {form.method === "staff_pay" ? (
+          <div className="field">
+            <label htmlFor="rp-staff">Staff</label>
+            <select id="rp-staff" value={form.staffPerson} onChange={set("staffPerson")}>
+              {Object.entries(STAFF_PAY_PEOPLE).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v}
+                </option>
+              ))}
+            </select>
+            <span className="small">
+              Counts as rent paid. A matching deduction is added on Commissions &amp; Loans, to take off that person&apos;s next payout.
+            </span>
+          </div>
         ) : null}
         {form.method === "cash" ? (
           <div className="field">

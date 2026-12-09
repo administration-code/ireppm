@@ -1,4 +1,5 @@
 import { getBrowserClient } from "@/lib/supabase";
+import { N4_KINDS, allocateRentLedger } from "@/lib/rent-allocation";
 
 export const SIG_STATUS = {
   draft: "Draft",
@@ -131,36 +132,44 @@ export function autoReminder(r, now = Date.now()) {
   return { last: new Date(last).toISOString(), next: new Date(last + every * DAY).toISOString(), every };
 }
 
-// N4 "Rent Owing" rows from the rent ledger: RENT charges only (an N4 can only claim rent, so
-// utilities, deposits, fees and other charges are left out). Matched rent payments pay the oldest
-// month first. Up to 3 rows (the form's limit); earlier months are combined into the first row.
+// N4 "Rent Owing" rows from the rent ledger, using the same oldest-first allocation as the ledger's
+// "Owing" line (allocateRentLedger). Only rent (and rent arrears carried over as an opening balance) can be
+// claimed; fees and other charges are reported as excluded. Up to 3 rows (the form's limit); earlier
+// months are combined into the first row.
+// Returns { rows, n4Owing, ledgerOwing, excluded } (dollars).
 export async function n4RentPeriods(tenancyId) {
   const sb = getBrowserClient();
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Toronto" });
   const [{ data: charges }, { data: pays }, { data: refunds }] = await Promise.all([
-    sb.from("rent_charges").select("period, amount").eq("tenancy_id", tenancyId).eq("kind", "rent").lte("period", today).order("period"),
-    sb.from("payments").select("amount").eq("tenancy_id", tenancyId).eq("status", "matched").eq("kind", "rent"),
+    sb.from("rent_charges").select("period, amount, kind, description").eq("tenancy_id", tenancyId),
+    sb.from("payments").select("amount, kind, status").eq("tenancy_id", tenancyId).eq("status", "matched").eq("kind", "rent"),
     sb.from("refunds").select("amount, reason, rent_period").eq("tenancy_id", tenancyId).eq("recipient", "tenant").in("reason", ["overpaid", "rent"]),
   ]);
-  const c = (v) => Math.round(Number(v || 0) * 100);
-  const refundFor = (period) => (refunds || []).filter((r) => r.reason === "rent" && r.rent_period === period).reduce((s, r) => s + c(r.amount), 0);
-  let pool = (pays || []).reduce((s, p) => s + c(p.amount), 0) - (refunds || []).reduce((s, r) => s + c(r.amount), 0);
+  const alloc = allocateRentLedger(charges || [], pays || [], refunds || [], { asOf: today });
   const rows = [];
-  for (const ch of charges || []) {
-    const due = c(ch.amount) - refundFor(ch.period);
-    const paid = Math.max(0, Math.min(pool, due));
-    pool -= paid;
-    if (due - paid > 0) {
-      const end = new Date(`${ch.period}T12:00:00`);
-      end.setMonth(end.getMonth() + 1);
-      end.setDate(0);
-      rows.push({ from: ch.period, to: end.toISOString().slice(0, 10), charged: due, paid, owing: due - paid });
+  let excluded = 0;
+  for (const x of alloc) {
+    if (x.left <= 0) continue;
+    if (!N4_KINDS.has(x.charge.kind)) {
+      excluded += x.left;
+      continue;
     }
+    const end = new Date(`${x.charge.period}T12:00:00`);
+    end.setMonth(end.getMonth() + 1);
+    end.setDate(0);
+    const to = `${end.getFullYear()}-${String(end.getMonth() + 1).padStart(2, "0")}-${String(end.getDate()).padStart(2, "0")}`;
+    rows.push({ from: x.charge.period, to, charged: x.due, paid: x.paid, owing: x.left });
   }
   while (rows.length > 3) {
     const [a, b, ...rest] = rows;
     rows.splice(0, rows.length, { from: a.from, to: b.to, charged: a.charged + b.charged, paid: a.paid + b.paid, owing: a.owing + b.owing }, ...rest);
   }
-  const money = (n) => String(Math.round(n) / 100);
-  return rows.map((r) => ({ from: r.from, to: r.to, charged: money(r.charged), paid: money(r.paid), owing: money(r.owing) }));
+  const dollars = (n) => Math.round(n) / 100;
+  const n4Owing = rows.reduce((s, r) => s + r.owing, 0);
+  return {
+    rows: rows.map((r) => ({ from: r.from, to: r.to, charged: String(dollars(r.charged)), paid: String(dollars(r.paid)), owing: String(dollars(r.owing)) })),
+    n4Owing: dollars(n4Owing),
+    ledgerOwing: dollars(n4Owing + excluded),
+    excluded: dollars(excluded),
+  };
 }

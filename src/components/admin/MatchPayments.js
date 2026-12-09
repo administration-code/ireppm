@@ -294,11 +294,16 @@ function MatchCard({ payment, tenancies, onDone }) {
             <button type="button" className="btn ghost sm" onClick={() => (setError(""), setMode("split"))} disabled={busy}>
               Split / Cash Collected
             </button>
+            <button type="button" className="btn ghost sm" onClick={() => (setError(""), setMode("invoice"))} disabled={busy}>
+              Match to Invoice
+            </button>
             <button type="button" className="btn ghost sm" onClick={() => (setError(""), setMode("ignore"))} disabled={busy}>
               Ignore (not rent)
             </button>
           </div>
         </div>
+      ) : mode === "invoice" ? (
+        <InvoiceMatch payment={payment} busy={busy} onCancel={() => setMode("")} run={run} describe={describe} setError={setError} />
       ) : mode === "ignore" ? (
         <form className="confirm-box stack" onSubmit={ignore} noValidate aria-label="Ignore this payment">
           <div className="field">
@@ -418,5 +423,95 @@ function MatchCard({ payment, tenancies, onDone }) {
         </div>
       ) : null}
     </li>
+  );
+}
+
+// Match an e-Transfer to an unpaid invoice (0126): the invoice is marked paid with the e-Transfer's date and
+// reference, and the payment is set aside from rent (linked to the invoice) so it leaves To Match.
+function InvoiceMatch({ payment, busy, onCancel, run, describe, setError }) {
+  const [list, setList] = useState(null);
+  const [pick, setPick] = useState("");
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      const sb = getBrowserClient();
+      const { data: inv } = await sb
+        .from("invoices")
+        .select("id, invoice_no, status, bill_to_name, title, issue_date")
+        .in("status", ["sent", "draft"])
+        .order("issue_date", { ascending: false })
+        .limit(200);
+      const ids = (inv || []).map((i) => i.id);
+      const { data: tot } = ids.length ? await sb.from("invoice_totals").select("invoice_id, total").in("invoice_id", ids) : { data: [] };
+      const totalOf = new Map((tot || []).map((t) => [t.invoice_id, Number(t.total)]));
+      const amt = cents(payment.amount);
+      const rows = (inv || [])
+        .map((i) => ({ ...i, total: totalOf.get(i.id) ?? 0 }))
+        .map((i) => ({ ...i, same: cents(i.total) === amt }))
+        .sort((a, b) => Number(b.same) - Number(a.same) || Number(a.status === "draft") - Number(b.status === "draft") || String(b.issue_date).localeCompare(String(a.issue_date)));
+      if (!alive) return;
+      setList(rows);
+      const exact = rows.filter((r) => r.same && r.status === "sent");
+      if (exact.length === 1) setPick(exact[0].id);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [payment.amount]);
+
+  const save = (e) => {
+    e.preventDefault();
+    const inv = (list || []).find((i) => i.id === pick);
+    if (!inv) return setError("Choose the invoice this pays.");
+    const label = inv.invoice_no ? `INV-${String(inv.invoice_no).padStart(5, "0")}` : "a draft invoice";
+    return run(async () => {
+      const sb = getBrowserClient();
+      const { data: done, error: invErr } = await sb
+        .from("invoices")
+        .update({ status: "paid", paid_on: payment.received_on, paid_method: "etransfer", paid_reference: payment.reference || payment.payer_name || null })
+        .eq("id", inv.id)
+        .select("id");
+      if (invErr || !done?.length) throw new Error("The invoice didn't update. Try again.");
+      const note = `Paid invoice ${label}${inv.title ? ` (${inv.title})` : ""}.`;
+      try {
+        await savePayment(payment.id, { status: "ignored", invoice_id: inv.id, notes: note });
+      } catch {
+        // Before migration 0126 there's no invoice_id: keep the note.
+        await savePayment(payment.id, { status: "ignored", notes: note });
+      }
+    }, `Matched ${describe} to ${label}. The invoice is marked paid.`);
+  };
+
+  return (
+    <form className="confirm-box stack" onSubmit={save} noValidate aria-label="Match to an invoice">
+      <p className="small">Unpaid invoices, the ones for {money(payment.amount)} first. Matching marks the invoice paid on {payment.received_on} by e-Transfer.</p>
+      {list === null ? (
+        <p className="small">Loading invoices…</p>
+      ) : !list.length ? (
+        <p className="small">No unpaid invoices.</p>
+      ) : (
+        <div className="field">
+          <label htmlFor={`inv-${payment.id}`}>Invoice</label>
+          <select id={`inv-${payment.id}`} value={pick} onChange={(e) => setPick(e.target.value)}>
+            <option value="">Choose an invoice…</option>
+            {list.map((i) => (
+              <option key={i.id} value={i.id}>
+                {i.invoice_no ? `INV-${String(i.invoice_no).padStart(5, "0")}` : "Draft"} · {i.bill_to_name} · {money(i.total)}
+                {i.same ? " · same amount" : ""}
+                {i.status === "draft" ? " · not sent yet" : ""}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+      <div className="req-actions">
+        <button type="submit" className="btn primary sm" disabled={busy || !pick}>
+          {busy ? "Saving…" : "Mark Invoice Paid"}
+        </button>
+        <button type="button" className="btn ghost sm" onClick={onCancel} disabled={busy}>
+          Cancel
+        </button>
+      </div>
+    </form>
   );
 }

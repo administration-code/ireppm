@@ -1,5 +1,6 @@
 "use client";
 
+import { allocateRentLedger } from "@/lib/rent-allocation";
 import { Fragment, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { getBrowserClient } from "@/lib/supabase";
@@ -94,7 +95,6 @@ const monthShort = (iso) => new Date(`${String(iso).slice(0, 10)}T12:00:00`).toL
 function owingItems(entries) {
   const charges = entries.filter((e) => e.type === "charge").map((e) => e.row);
   const pays = entries.filter((e) => e.type === "payment").map((e) => e.row);
-  const refundsOver = entries.filter((e) => e.type === "refund" && e.row.reason === "overpaid").reduce((s, e) => s + cents(e.row.amount), 0);
   const allocate = (list, pool) =>
     list
       .slice()
@@ -106,7 +106,7 @@ function owingItems(entries) {
         return { c, left: due - paid };
       })
       .filter((x) => x.left > 0);
-  const rentPool = pays.filter(countsTowardBalance).reduce((s, p) => s + cents(p.amount), 0) - refundsOver;
+  const refundRows = entries.filter((e) => e.type === "refund").map((e) => e.row);
   const utilPool = pays.filter((p) => p.kind === "utility" && p.status === "matched").reduce((s, p) => s + cents(p.amount), 0);
   const label = (c) => {
     if (c.kind === "rent") return "rent";
@@ -118,7 +118,7 @@ function owingItems(entries) {
   const today = todayISO();
   const topupPool = entries.filter((e) => e.paysTopup).reduce((s, e) => s + cents(e.row.amount), 0);
   return [
-    ...allocate(charges.filter((c) => c.kind !== "utility" && c.kind !== "lmr_topup" && c.period <= today), rentPool),
+    ...allocateRentLedger(charges, pays, refundRows, { asOf: today }).filter((x) => x.left > 0).map((x) => ({ c: x.charge, left: x.left })),
     ...allocate(charges.filter((c) => c.kind === "lmr_topup"), topupPool),
     ...allocate(charges.filter((c) => c.kind === "utility"), utilPool),
   ].map(({ c, left }) => ({ amount: left / 100, text: `${label(c)}, ${monthShort(c.period)}`, utility: c.kind === "utility" || c.kind === "lmr_topup" }));

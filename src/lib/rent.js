@@ -9,8 +9,10 @@ export const METHOD_LABEL = {
   cheque: "Cheque",
   last_month_applied: "Last month's rent applied",
   paid_to_owner: "Paid to landlord directly",
+  staff_pay: "Deducted from staff pay",
   other: "Other",
 };
+export const STAFF_PAY_PEOPLE = { chuck: "Chuck", rishi: "Rishi" };
 // For showing a payment's method (includes ones staff don't pick, like an opening credit).
 export const methodText = (m) => METHOD_LABEL[m] || (m === "opening_credit" ? "Opening credit (from the tracker)" : m || "");
 
