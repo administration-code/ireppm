@@ -91,7 +91,7 @@ export async function reconcileMonth(sb, month) {
   for (const l of all) if (l.bank_date >= start && l.bank_date < end && !pp.has(l.payprop_payment_id)) pp.set(l.payprop_payment_id, l);
   const { data: portalPays } = await sb
     .from("payments")
-    .select("id, received_on, amount, payer_name, tenancy:tenancies(unit:units(property_id))")
+    .select("id, received_on, amount, payer_name, tenancy:tenancies!payments_tenancy_id_fkey(unit:units(property_id))")
     .eq("method", "payprop")
     .is("parent_id", null)
     .neq("status", "ignored")

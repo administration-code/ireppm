@@ -24,7 +24,7 @@ export default function MatchAudit() {
     const end = m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, "0")}-01`;
     sb.from("payments")
       .select(
-        "id, received_on, amount, method, kind, payer_name, source, match_method, matched_by, matched_at, period, tenancy:tenancies(id, unit:units(label, property:properties(address, city)), tenancy_tenants(full_name, is_primary))"
+        "id, received_on, amount, method, kind, payer_name, source, match_method, matched_by, matched_at, period, tenancy:tenancies!payments_tenancy_id_fkey(id, unit:units(label, property:properties(address, city)), tenancy_tenants(full_name, is_primary))"
       )
       .eq("status", "matched")
       .gte("received_on", start)
