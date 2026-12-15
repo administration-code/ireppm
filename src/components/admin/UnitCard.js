@@ -57,7 +57,7 @@ export default function UnitCard({ unit, propertyId, onSaved, onRemoved }) {
         </div>
         <div className="pill-row">
           {unit.management_type === "leasing_only" ? <span className="pill leasing-only">Leasing only</span> : null}
-          {(() => { const p = unitPill(unit, tenancy); return <span className={`pill ${p.cls}`}>{p.text}</span>; })()}
+          {(() => { const p = unitPill(unit, tenancy, unit.applicant); return <span className={`pill ${p.cls}`}>{p.text}</span>; })()}
         </div>
       </div>
 

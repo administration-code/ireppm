@@ -168,6 +168,11 @@ async function onCompleted(sb, row) {
     if (error) throw new Error(error.message);
   }
 
+  // An applicant added by staff: their lease is signed (Convert to Tenancy finishes it).
+  if (row.kind === "lease" && row.applicant_id) {
+    await sb.from("applicants").update({ status: "lease_signed" }).eq("id", row.applicant_id).in("status", ["approved", "lease_out"]);
+  }
+
   let applied = null;
   // A tenancy already started by hand for this lease: use it rather than making a second one.
   if (row.kind === "lease" && !row.applied_at) await linkLeaseToUpcoming(sb, row);

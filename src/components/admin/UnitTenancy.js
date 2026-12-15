@@ -4,7 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { getBrowserClient } from "@/lib/supabase";
 import { money } from "@/lib/format";
-import { TENANCY_FIELDS, TENANT_FIELDS, UNIT_FIELDS, UNIT_STATUS, bedsBaths, currentTenancy, isMaintenanceOnly, prettyDate, sortTenants, unitPill } from "@/lib/admin-properties";
+import { TENANCY_FIELDS, TENANT_FIELDS, UNIT_FIELDS, UNIT_STATUS, bedsBaths, currentTenancy, isMaintenanceOnly, openApplicantsByUnit, prettyDate, sortTenants, unitPill } from "@/lib/admin-properties";
+import Applicants from "./applicants/Applicants";
 import CurrentTenancy from "./CurrentTenancy";
 import RentLedger from "./RentLedger";
 import RentMonths from "./RentMonths";
@@ -41,7 +42,9 @@ async function loadUnit(id) {
       .order("start_date", { ascending: false }),
   ]);
   const { count: onboardingOpen } = await sb.from("lease_onboarding").select("id", { count: "exact", head: true }).eq("unit_id", id).eq("status", "open");
+  const applicant = (await openApplicantsByUnit(sb, [id])).get(id) || null;
   return {
+    applicant,
     onboardingOpen: onboardingOpen || 0,
     unit: u.data,
     tenancies: t.data || [],
@@ -113,7 +116,7 @@ export default function UnitTenancy({ id }) {
               </Link>
             ) : null}
             {isMaintenanceOnly(current) ? <span className="pill maint-only">Maintenance Only</span> : null}
-            {(() => { const p = unitPill(unit, current); return <span className={`pill ${p.cls}`}>{p.text}</span>; })()}
+            {(() => { const p = unitPill(unit, current, state.applicant); return <span className={`pill ${p.cls}`}>{p.text}</span>; })()}
           </span>
         </div>
       </div>
@@ -121,6 +124,12 @@ export default function UnitTenancy({ id }) {
       {error ? <div className="warnbox">{error}</div> : null}
 
       <UnitTurnover unitId={unit.id} />
+
+      <Applicants
+        unitId={unit.id}
+        canAdd={unit.status !== "occupied" || current?.status === "notice" || Boolean(current?.move_out_date)}
+        title="Applicants for This Unit"
+      />
 
       {current ? (
         <>

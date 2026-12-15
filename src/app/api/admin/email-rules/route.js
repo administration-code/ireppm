@@ -62,17 +62,24 @@ export async function POST(request) {
     name: body.name ? String(body.name).slice(0, 200) : null,
     created_by: staff.id,
   };
+  // An applicant added by staff (0128) comes as "m:<id>"; a website application is a plain id.
+  const manual = body.party_kind === "applicant" && String(body.target_id).startsWith("m:");
   if (unitRule) rule.unit_id = body.target_id;
+  else if (manual) rule.applicant_id = String(body.target_id).slice(2);
   else if (col) rule[col] = body.target_id;
   if (!unitRule) rule.unit_id = null;
+  if (!manual) rule.applicant_id = null;
   let { error } = await sb.from("email_address_rules").upsert(rule, { onConflict: "email" });
-  if (error && !unitRule && /unit_id/.test(error.message || "")) {
-    delete rule.unit_id; // before migration 0127
-    ({ error } = await sb.from("email_address_rules").upsert(rule, { onConflict: "email" }));
+  // Before migrations 0127/0128: leave out the columns that aren't there yet (only when they're empty).
+  for (const c of ["applicant_id", "unit_id"]) {
+    if (error && rule[c] === null && new RegExp(c).test(error.message || "")) {
+      delete rule[c];
+      ({ error } = await sb.from("email_address_rules").upsert(rule, { onConflict: "email" }));
+    }
   }
   if (error)
     return NextResponse.json(
-      { error: unitRule && /unit_id|check/.test(error.message || "") ? "Run migration 0127 to link an address to a unit." : /lead/.test(error.message || "") ? "Leads aren't switched on yet: run migration 0103." : error.message },
+      { error: manual ? "Run migration 0128 to link an address to an applicant added by hand." : unitRule && /unit_id|check/.test(error.message || "") ? "Run migration 0127 to link an address to a unit." : /lead/.test(error.message || "") ? "Leads aren't switched on yet: run migration 0103." : error.message },
       { status: 400 }
     );
   try {

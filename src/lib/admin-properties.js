@@ -285,10 +285,30 @@ export function validateTenant(p) {
 
 // The status pill for a unit: a unit with a signed-up (upcoming) tenancy shows as Leased until move-in,
 // whatever its manual status (vacant, turnover or offline) was.
-export function unitPill(unit, tenancy) {
+// An open applicant added by staff (no tenancy yet) shows as "Applicant pending (move-in Jan 1)".
+export function unitPill(unit, tenancy, applicant = null) {
   if (tenancy?.status === "upcoming" && unit?.status !== "occupied") {
     const d = tenancy.start_date ? new Date(`${tenancy.start_date}T12:00:00`).toLocaleDateString("en-CA", { month: "short", day: "numeric" }) : "";
     return { cls: "us-leased", text: d ? `Leased · moves in ${d}` : "Leased" };
   }
+  if (applicant && unit?.status !== "occupied") {
+    const d = applicant.move_in_date ? new Date(`${applicant.move_in_date}T12:00:00`).toLocaleDateString("en-CA", { month: "short", day: "numeric" }) : "";
+    return { cls: "us-applicant", text: `Applicant pending${d ? ` (move-in ${d})` : ""}` };
+  }
   return { cls: `us-${unit?.status}`, text: UNIT_STATUS[unit?.status] || unit?.status || "" };
+}
+
+// Open applicants added by staff, by unit (0128; empty before the migration).
+export async function openApplicantsByUnit(sb, unitIds) {
+  const map = new Map();
+  if (!unitIds?.length) return map;
+  const { data, error } = await sb
+    .from("applicants")
+    .select("id, unit_id, move_in_date, status")
+    .in("unit_id", unitIds)
+    .in("status", ["approved", "lease_out", "lease_signed"])
+    .order("move_in_date", { ascending: true, nullsFirst: false });
+  if (error) return map;
+  for (const a of data || []) if (!map.has(a.unit_id)) map.set(a.unit_id, a);
+  return map;
 }

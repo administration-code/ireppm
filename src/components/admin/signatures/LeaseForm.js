@@ -11,24 +11,26 @@ const isRoom = (unit) => /room/i.test(`${unit?.unit_type || ""} ${unit?.label ||
 
 export default function LeaseForm({ ctx }) {
   const t = ctx.tenancy;
+  // An applicant added by staff: their rent, deposits, move-in date and guarantor.
+  const ap = !t ? ctx.applicant : null;
   // Leasing only: IRep found the tenant; the landlord manages and collects rent. No IRep references.
   const leasingOnly = ctx.unit?.management_type === "leasing_only";
   const [f, setF] = useState(() => ({
     ...baseFields(ctx),
     tenants: tenantsOf(ctx),
-    start_date: t?.start_date || "",
+    start_date: t?.start_date || ap?.move_in_date || "",
     term: t?.end_date ? "fixed" : "monthly",
     end_date: t?.end_date || "",
-    base_rent: t?.rent ?? ctx.unit?.market_rent ?? "",
+    base_rent: t?.rent ?? ap?.rent ?? ctx.unit?.market_rent ?? "",
     parking_rent: "",
     parking: "",
     rent_due_day: t?.rent_due_day || 1,
-    rent_deposit: t?.last_month_deposit ?? t?.rent ?? "",
-    key_deposit: t?.key_deposit ?? "",
+    rent_deposit: t?.last_month_deposit ?? t?.rent ?? ap?.last_month_deposit ?? ap?.rent ?? "",
+    key_deposit: t?.key_deposit ?? (Number(ap?.key_deposit || 0) > 0 ? ap.key_deposit : ""),
     condo: false,
-    guarantor_needed: false,
-    guarantor_name: "",
-    guarantor_email: "",
+    guarantor_needed: Boolean(ap?.guarantor_name),
+    guarantor_name: ap?.guarantor_name || "",
+    guarantor_email: ap?.guarantor_email || "",
     rent_payable_to: leasingOnly ? baseFields(ctx).landlord_name || "" : LEASE_DEFAULTS.rentPayableTo,
     payment_methods: leasingOnly ? "As directed by the landlord" : LEASE_DEFAULTS.paymentMethods,
     leasing_only: leasingOnly,

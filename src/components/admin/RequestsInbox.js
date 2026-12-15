@@ -7,6 +7,7 @@ import { useSearchParams } from "next/navigation";
 import ShowingsPanel from "@/components/admin/ShowingsPanel";
 import ApplicationsPanel from "@/components/admin/ApplicationsPanel";
 import InquiriesPanel from "@/components/admin/InquiriesPanel";
+import Applicants from "@/components/admin/applicants/Applicants";
 import PrivacyCleanups from "@/components/admin/PrivacyCleanups";
 import DeletedRecords from "@/components/admin/DeletedRecords";
 import { TABS, loadInbox, sortShowings } from "@/lib/admin-requests";
@@ -57,7 +58,13 @@ export default function RequestsInbox() {
       ) : tab === "showings" ? (
         <ShowingsPanel showings={state.showings} onChange={update("showings")} onRemove={remove("showings")} />
       ) : tab === "applications" ? (
-        <ApplicationsPanel applications={state.applications} onChange={update("applications")} onRemove={remove("applications")} />
+        <>
+          <Applicants />
+          <h2 className="h3" style={{ margin: 0 }}>
+            Website Applications
+          </h2>
+          <ApplicationsPanel applications={state.applications} onChange={update("applications")} onRemove={remove("applications")} />
+        </>
       ) : (
         <InquiriesPanel inquiries={state.inquiries} onChange={update("inquiries")} onRemove={remove("inquiries")} />
       )}

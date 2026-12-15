@@ -192,6 +192,7 @@ export async function GET(request) {
   result.reconciliation = await sendReconciliationAlert(sb, today);
   result.documentCleanup = await deleteExpiredDocuments(sb);
   result.sensitiveCleanup = await deleteExpiredSensitive(sb);
+  result.applicantCleanup = await deleteWithdrawnApplicantDocs(sb);
   result.screeningCleanup = await deleteExpiredScreeningReports(sb);
   result.creditReminders = await remindOverdueCreditChecks(sb);
   for (const [key, job] of [
@@ -448,6 +449,30 @@ async function sendTodayEmail(sb) {
   const { error } = await mailer().emails.send({ from: FROM, to: [SITE.email], subject: today.head, html, text });
   if (error) throw new Error(error.message);
   return { sent: true };
+}
+
+// Applicants added by staff who withdrew: their uploaded documents are deleted 30 days after the withdrawal,
+// like declined website applications, and logged on the Privacy Clean-Ups list. Counts only.
+async function deleteWithdrawnApplicantDocs(sb) {
+  const summary = { applicants: 0, files: 0, skipped: 0 };
+  const cutoff = new Date(Date.now() - 30 * 86400000).toISOString();
+  const { data, error } = await sb.from("applicants").select("id, documents").eq("status", "withdrawn").lt("withdrawn_at", cutoff).neq("documents", "[]");
+  if (error) return { ...summary, error: /applicants/.test(error.message || "") ? "not set up (0128)" : "lookup failed" };
+  for (const a of data || []) {
+    const paths = (a.documents || []).map((d) => d.path).filter(Boolean);
+    if (paths.length) {
+      const { error: rmErr } = await sb.storage.from("applicant-docs").remove(paths);
+      if (rmErr) {
+        summary.skipped += 1;
+        continue;
+      }
+    }
+    await sb.from("applicants").update({ documents: [], docs_deleted_at: new Date().toISOString() }).eq("id", a.id);
+    summary.applicants += 1;
+    summary.files += paths.length;
+  }
+  if (summary.files) await sb.from("document_deletions").insert({ files_deleted: summary.files, reason: "Withdrawn applicants (added by staff), 30 days after withdrawal" });
+  return summary;
 }
 
 // ID and sensitive documents: deleted 30 days after an application is declined or withdrawn

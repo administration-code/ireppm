@@ -5,6 +5,7 @@ import { getBrowserClient } from "@/lib/supabase";
 import { refreshStaffCounts } from "@/lib/admin-nav";
 import { loadTenancyOptions, tenancyAddress } from "@/lib/rent";
 import { LABELS, gmailLink } from "@/components/admin/comms/Communications";
+import { applicantNames } from "@/lib/applicants";
 
 const KINDS = [
   ["tenant", "Tenant"],
@@ -60,6 +61,7 @@ function Assign({ group, options, onDone }) {
           <option value="">Choose…</option>
           {kind === "lead" ? <option value="new">+ Add as a new lead{group.name ? ` (${group.name})` : ""}</option> : null}
           {kind === "partner" ? <option value="new">+ Add a new contractor or vendor</option> : null}
+          {kind === "applicant" && !list.length ? <option value="" disabled>No applicants yet: add one on Leasing → Applications</option> : null}
           {list.map((o) => (
             <option key={o.id} value={o.id}>
               {o.label}
@@ -101,7 +103,7 @@ export default function UnmatchedEmails() {
     load();
     (async () => {
       const sb = getBrowserClient();
-      const [tenancies, owners, partners, apps, leads, units, leases] = await Promise.all([
+      const [tenancies, owners, partners, apps, leads, units, leases, manual] = await Promise.all([
         loadTenancyOptions({ includePast: true }).catch(() => []),
         sb.from("owners").select("id, name, email").order("name"),
         sb.from("partners").select("id, name, company").eq("active", true).order("name"),
@@ -109,6 +111,8 @@ export default function UnmatchedEmails() {
         sb.from("landlord_inquiries").select("id, name, email, property_address, created_at").order("created_at", { ascending: false }).limit(200),
         sb.from("units").select("id, label, property:properties(address, archived)"),
         sb.from("signature_requests").select("unit_id, title, recipients, status").eq("kind", "lease").in("status", ["draft", "sent", "delivered"]),
+        // Applicants added by staff (0128); fails quietly before the migration.
+        sb.from("applicants").select("id, people, status, move_in_date, unit_id").in("status", ["approved", "lease_out", "lease_signed"]).order("move_in_date"),
       ]);
       // Units with a lease out for signature first, labelled with who it's for.
       const pending = new Map();
@@ -128,7 +132,17 @@ export default function UnmatchedEmails() {
         }),
         landlord: (owners.data || []).map((o) => ({ id: o.id, name: o.name, label: o.name })),
         partner: (partners.data || []).map((p) => ({ id: p.id, name: p.company || p.name, label: [p.name, p.company].filter(Boolean).join(" · ") })),
-        applicant: (apps.data || []).map((a) => ({ id: a.id, name: a.applicant_name, label: `${a.applicant_name || "Applicant"} · ${String(a.created_at).slice(0, 10)}` })),
+        applicant: [
+          ...(manual.data || []).map((a) => {
+            const u = (units.data || []).find((x) => x.id === a.unit_id);
+            return {
+              id: `m:${a.id}`,
+              name: applicantNames(a),
+              label: `${applicantNames(a)} · ${u?.property ? `${u.property.address}, ${u.label}` : "unit"}${a.move_in_date ? ` · move-in ${a.move_in_date}` : ""}`,
+            };
+          }),
+          ...(apps.data || []).map((a) => ({ id: a.id, name: a.applicant_name, label: `${a.applicant_name || "Applicant"} · website application ${String(a.created_at).slice(0, 10)}` })),
+        ],
         lead: (leads.data || []).map((l) => ({ id: l.id, name: l.name, label: [l.name, l.property_address, String(l.created_at).slice(0, 10)].filter(Boolean).join(" · ") })),
         unit: unitOpts,
       });

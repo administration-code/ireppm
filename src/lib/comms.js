@@ -59,6 +59,7 @@ export async function matchParty(sb, address) {
     }
     if (rule.party_kind === "tenant") return { party_kind: "tenant", party_email: e, party_name: rule.name, ...(await unitOf(rule.tenancy_id)) };
     if (rule.party_kind === "landlord") return { party_kind: "landlord", party_email: e, party_name: rule.name, owner_id: rule.owner_id };
+    if (rule.party_kind === "applicant" && rule.applicant_id) return { ...(await applicantParty(sb, rule.applicant_id)), party_email: e, party_name: rule.name };
     if (rule.party_kind === "applicant") return { party_kind: "applicant", party_email: e, party_name: rule.name, application_id: rule.application_id };
     if (rule.party_kind === "partner") return { party_kind: "partner", party_email: e, party_name: rule.name, partner_id: rule.partner_id };
     if (rule.party_kind === "lead") return { party_kind: "lead", party_email: e, party_name: rule.name, lead_id: rule.lead_id };
@@ -85,6 +86,19 @@ export async function matchParty(sb, address) {
   if (owners?.length) return { party_kind: "landlord", party_email: e, party_name: owners[0].name, owner_id: owners[0].id };
   const { data: partners } = await sb.from("partners").select("id, name, company").ilike("email", e).limit(1);
   if (partners?.length) return { party_kind: "partner", party_email: e, party_name: partners[0].company || partners[0].name, partner_id: partners[0].id };
+  // Applicants added by staff (0128): their own addresses and the guarantor's, while the record is open.
+  {
+    const open = "(approved,lease_out,lease_signed)";
+    const [byPerson, byGuarantor] = await Promise.all([
+      sb.from("applicants").select("id, people").contains("people", [{ email: e }]).filter("status", "in", open).limit(1),
+      sb.from("applicants").select("id, guarantor_name").ilike("guarantor_email", e).filter("status", "in", open).limit(1),
+    ]);
+    const hit = byPerson.data?.[0] || byGuarantor.data?.[0];
+    if (hit) {
+      const who = (hit.people || []).find((p) => String(p.email || "").toLowerCase() === e)?.full_name || hit.guarantor_name || null;
+      return { ...(await applicantParty(sb, hit.id)), party_email: e, party_name: who ? `${who}${byPerson.data?.[0] ? "" : " (guarantor)"}` : null };
+    }
+  }
   const { data: apps } = await sb.from("applications").select("id, applicant_name").ilike("applicant_email", e).order("created_at", { ascending: false }).limit(1);
   if (apps?.length) return { party_kind: "applicant", party_email: e, party_name: apps[0].applicant_name, application_id: apps[0].id };
   // Landlord leads (website inquiries, or added from Unmatched Emails).
@@ -122,11 +136,22 @@ export async function labelEmail(sb, email, party, { ai = true } = {}) {
   return { category: hits[0] || (party?.party_kind === "landlord" ? "landlord" : "general"), label_source: "rule" };
 }
 
+// An applicant added by staff: shown on their unit's timeline too.
+async function applicantParty(sb, applicantId) {
+  const { data } = await sb.from("applicants").select("id, unit_id, unit:units(property_id)").eq("id", applicantId).maybeSingle();
+  return { party_kind: "applicant", applicant_id: applicantId, unit_id: data?.unit_id || null, property_id: data?.unit?.property_id || null };
+}
+
 // Re-match every stored email from an address (after staff assign it).
 export async function rematchAddress(sb, address) {
   const party = await matchParty(sb, address);
-  const clear = { tenancy_id: null, unit_id: null, property_id: null, owner_id: null, application_id: null, partner_id: null, lead_id: null, party_name: null };
+  const clear = { tenancy_id: null, unit_id: null, property_id: null, owner_id: null, application_id: null, applicant_id: null, partner_id: null, lead_id: null, party_name: null };
   let { error } = await sb.from("inbound_emails").update({ ...clear, ...party }).eq("party_email", String(address).toLowerCase());
+  // Before migration 0128 there's no applicant_id column.
+  if (error && /applicant_id/.test(error.message || "")) {
+    delete clear.applicant_id;
+    ({ error } = await sb.from("inbound_emails").update({ ...clear, ...party }).eq("party_email", String(address).toLowerCase()));
+  }
   // Before migration 0103 there's no lead_id column (and no "lead" party).
   if (error && /lead/.test(error.message || "")) {
     delete clear.lead_id;

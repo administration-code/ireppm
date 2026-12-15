@@ -10,7 +10,7 @@ export default async function NewSignaturePage({ searchParams }) {
     <StaffGate>
       <NewSignature
         kind={pick("kind")}
-        params={{ tenancy: pick("tenancy"), unit: pick("unit"), property: pick("property"), application: pick("application") }}
+        params={{ tenancy: pick("tenancy"), unit: pick("unit"), property: pick("property"), application: pick("application"), applicant: pick("applicant") }}
       />
     </StaffGate>
   );

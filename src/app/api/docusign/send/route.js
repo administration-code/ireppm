@@ -137,6 +137,14 @@ export async function POST(request) {
     }
   }
 
+  // A lease for an applicant added by staff (0128): linked when sent from their card, or from the unit page
+  // when the unit has exactly one open applicant.
+  let applicantId = kind === "lease" ? f.applicant_id || null : null;
+  if (kind === "lease" && !applicantId && f.unit_id && !f.tenancy_id) {
+    const { data: open, error: apErr } = await sb.from("applicants").select("id").eq("unit_id", f.unit_id).in("status", ["approved", "lease_out", "lease_signed"]);
+    if (!apErr && open?.length === 1) applicantId = open[0].id;
+  }
+
   const title = titleFor(kind, f);
   const emailSubject = (str(f.email_subject) || `Please sign: ${title}`).slice(0, 100);
   const templateId = KIND_TEMPLATES[kind].map((k) => ids[k]).join(",");
@@ -149,6 +157,7 @@ export async function POST(request) {
       template_id: templateId,
       status: "draft",
       application_id: f.application_id || null,
+      ...(applicantId ? { applicant_id: applicantId } : {}),
       tenancy_id: f.tenancy_id || null,
       unit_id: f.unit_id || null,
       property_id: f.property_id || null,
@@ -198,6 +207,8 @@ export async function POST(request) {
         error: null,
       })
       .eq("id", row.id);
+
+    if (applicantId && mode === "send") await sb.from("applicants").update({ status: "lease_out" }).eq("id", applicantId).eq("status", "approved");
 
     // N4, N5: no Certificate of Service yet. It's made when Chuck taps "I Delivered It" in his Notices
     // to Serve, with his date and method already filled in.

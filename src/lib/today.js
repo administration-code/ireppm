@@ -4,6 +4,7 @@ import { emailEligibility } from "@/lib/serve-notice";
 import { lateApplications } from "@/lib/application-turnaround";
 import { lawnSnowBoard } from "@/lib/lawn-snow";
 import { inspectionsDue, managedOf, needsInspection } from "@/lib/inspection-due";
+import { applicantNames, currentLease, waitingOn } from "@/lib/applicants";
 
 // The start-of-day list: short plain lines, one page, for staff and the AI assistant.
 const T = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Toronto" });
@@ -139,17 +140,55 @@ export async function buildToday(sb) {
   }
 
   // 2. Documents awaiting signature
-  const { data: sigs } = await sb.from("signature_requests").select("title, recipients, sent_at").in("status", ["sent", "delivered"]).order("sent_at");
+  let { data: sigs, error: sigErr } = await sb.from("signature_requests").select("title, recipients, sent_at, applicant_id").in("status", ["sent", "delivered"]).order("sent_at");
+  if (sigErr) ({ data: sigs } = await sb.from("signature_requests").select("title, recipients, sent_at").in("status", ["sent", "delivered"]).order("sent_at"));
+  // Applicants added by staff (0128): name them on their lease line, and flag move-ins coming up.
+  const { data: apps, error: appErr } = await sb
+    .from("applicants")
+    .select("id, people, move_in_date, status, rent, last_month_deposit, first_received_on, lmr_received_on, unit:units(label, property:properties(address))")
+    .in("status", ["approved", "lease_out", "lease_signed"]);
+  const appList = appErr ? [] : apps || [];
+  const appName = (a) => applicantNames(a);
   sections.push({
     title: `Awaiting signature (${(sigs || []).length})`,
     lines: cap(
       (sigs || []).map((s) => {
         const waiting = (s.recipients || []).filter((r) => !["completed", "signed"].includes(String(r.status || "").toLowerCase())).map((r) => r.name).filter(Boolean);
-        return `${s.title}: ${waiting.join(", ") || "signers"}, ${days(s.sent_at || today, today)}d`;
+        const ap = s.applicant_id ? appList.find((a) => a.id === s.applicant_id) : null;
+        return `${s.title}${ap ? ` (applicant ${appName(ap)})` : ""}: ${waiting.join(", ") || "signers"}, ${days(s.sent_at || today, today)}d`;
       }),
       "Signatures"
     ),
   });
+
+  // 2a. Applicants moving in within 14 days without a signed lease or without first and last.
+  if (appList.length) {
+    const ids = appList.map((a) => a.id);
+    const { data: leases } = await sb.from("signature_requests").select("applicant_id, status, recipients, created_at").eq("kind", "lease").in("applicant_id", ids);
+    const lines = [];
+    const ready = [];
+    for (const a of appList) {
+      const lease = currentLease((leases || []).filter((l) => l.applicant_id === a.id));
+      const signed = lease ? lease.status === "completed" : a.status === "lease_signed";
+      const firstIn = Boolean(a.first_received_on);
+      const lastIn = Number(a.last_month_deposit || 0) <= 0 || Boolean(a.lmr_received_on);
+      const where = place(a.unit);
+      if (signed && firstIn && lastIn) {
+        ready.push(`${appName(a)}, ${where}: lease signed and first and last in. Convert to Tenancy${a.move_in_date ? ` (move-in ${md(a.move_in_date)})` : ""}.`);
+        continue;
+      }
+      if (!a.move_in_date || a.move_in_date > in14) continue;
+      const missing = [
+        !signed ? (lease ? `lease not fully signed (waiting on ${waitingOn(lease).join(", ") || "signers"})` : "no lease sent") : "",
+        !firstIn ? "first month not received" : "",
+        !lastIn ? "last month's rent not received" : "",
+      ].filter(Boolean);
+      const d = days(today, a.move_in_date);
+      lines.push(`${appName(a)}, ${where}: move-in ${md(a.move_in_date)} (${a.move_in_date < today ? "date passed" : `${d}d`}), ${missing.join("; ")}`);
+    }
+    if (lines.length) sections.push({ title: `Applicants moving in soon (${lines.length})`, lines: cap(lines, "Applications"), href: "/admin/requests?tab=applications" });
+    if (ready.length) sections.push({ title: `Applicants ready to convert (${ready.length})`, lines: cap(ready, "Applications"), href: "/admin/requests?tab=applications" });
+  }
 
   // 2b. Maintenance visits in the next 3 days that need a 24-hour entry notice, and whether it's been given.
   {

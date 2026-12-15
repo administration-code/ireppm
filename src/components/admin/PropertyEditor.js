@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { getBrowserClient } from "@/lib/supabase";
 import { isSpecialUnit } from "@/lib/maintenance-units";
-import { PROPERTY_SELECT, UNIT_FIELDS, propertyTitle } from "@/lib/admin-properties";
+import { PROPERTY_SELECT, UNIT_FIELDS, openApplicantsByUnit, propertyTitle } from "@/lib/admin-properties";
 import PropertyAddons from "./PropertyAddons";
 import PropertyFeeSchedule from "./PropertyFeeSchedule";
 import PropertyAgents from "./PropertyAgents";
@@ -30,12 +30,13 @@ export default function PropertyEditor({ id, initialOwnerId }) {
     Promise.all([
       sb.from("properties").select(PROPERTY_SELECT).eq("id", id).maybeSingle(),
       sb.from("units").select(UNIT_SELECT).eq("property_id", id).order("label"),
-    ]).then(([p, u]) => {
+    ]).then(async ([p, u]) => {
+      const pending = await openApplicantsByUnit(sb, (u.data || []).map((x) => x.id));
       if (!alive) return;
       setState({
         loading: false,
         property: p.data,
-        units: u.data || [],
+        units: (u.data || []).map((x) => ({ ...x, applicant: pending.get(x.id) || null })),
         error: p.error || u.error ? "We couldn't load this property. Refresh the page to try again." : "",
       });
     });
@@ -63,7 +64,7 @@ export default function PropertyEditor({ id, initialOwnerId }) {
   const saveUnit = (saved) =>
     setState((s) => {
       const existing = s.units.find((u) => u.id === saved.id);
-      const merged = { ...saved, tenancies: existing?.tenancies || [] };
+      const merged = { ...saved, tenancies: existing?.tenancies || [], applicant: existing?.applicant || null };
       const next = existing ? s.units.map((u) => (u.id === saved.id ? merged : u)) : [...s.units, merged];
       return { ...s, units: next.sort((a, b) => a.label.localeCompare(b.label, "en-CA", { numeric: true })) };
     });
