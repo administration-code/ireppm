@@ -33,10 +33,13 @@ export async function autoLeasingFees(sb) {
   if (!list.length) return { added: 0 };
   const ids = list.map((t) => t.id);
 
-  const [{ data: billed }, { data: invoiced }, { data: pays }] = await Promise.all([
+  const propIds = [...new Set(list.map((t) => t.unit.property.id))];
+  const [{ data: billed }, { data: invoiced }, { data: pays }, { data: unlinked }] = await Promise.all([
     sb.from("statement_items").select("tenancy_id").eq("kind", "leasing_fee").in("tenancy_id", ids),
     sb.from("invoices").select("staff_note").ilike("staff_note", "%auto-leasing:%"),
     sb.from("payments").select("tenancy_id, kind, method, received_on, period, status").in("tenancy_id", ids).in("status", ["matched", "split"]),
+    // Leasing fees added by hand without the tenancy linked (any month): matched by unit or tenant name below.
+    sb.from("statement_items").select("id, property_id, description, period").eq("kind", "leasing_fee").is("tenancy_id", null).in("property_id", propIds),
   ]);
   const done = new Set([
     ...(billed || []).map((b) => b.tenancy_id),
@@ -44,8 +47,25 @@ export async function autoLeasingFees(sb) {
   ]);
 
   const added = [];
+  const words = (v) => String(v || "").toLowerCase().replace(/[^a-z0-9 ]+/g, " ").split(/\s+/).filter((w) => w.length > 1 || /\d/.test(w));
+  const used = new Set();
   for (const t of list) {
     if (done.has(t.id)) continue;
+    // A fee already on the property's statements for this unit or tenant (added by hand, not linked): link it, don't add another.
+    const unitWords = words(t.unit.label).join(" ");
+    const names = (t.tenancy_tenants || []).flatMap((p) => words(p.full_name).slice(0, 1));
+    const existing = (unlinked || []).find((i) => {
+      if (used.has(i.id) || i.property_id !== t.unit.property.id) return false;
+      const d = ` ${words(i.description).join(" ")} `;
+      const unitHit = unitWords && d.includes(` ${unitWords} `);
+      const nameHit = names.some((n) => d.includes(` ${n} `));
+      return unitHit || nameHit;
+    });
+    if (existing) {
+      used.add(existing.id);
+      await sb.from("statement_items").update({ tenancy_id: t.id }).eq("id", existing.id).is("tenancy_id", null);
+      continue;
+    }
     const mine = (pays || []).filter((p) => p.tenancy_id === t.id && p.method !== "last_month_applied");
     const first = mine.filter((p) => p.kind === "rent" && (!p.period || p.period >= monthStart(t.start_date))).sort((a, b) => a.received_on.localeCompare(b.received_on))[0];
     const lmrNeeded = Number(t.last_month_deposit || 0) > 0;

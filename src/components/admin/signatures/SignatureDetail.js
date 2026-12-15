@@ -1,5 +1,6 @@
 "use client";
 
+import DraftFields from "./DraftFields";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -245,6 +246,7 @@ export default function SignatureDetail({ id }) {
               {busy === "relayout" ? "Updating…" : "Update field positions"}
             </button>
           ) : null}
+          {row.status === "draft" && row.envelope_id && row.kind !== "pm_contract" ? <DraftFields id={id} onSaved={reload} /> : null}
           {row.kind === "lease" && row.status === "draft" && row.envelope_id && !moving ? (
             <button type="button" className="btn ghost sm" disabled={Boolean(busy)} onClick={() => setMoving(true)}>
               Change property or unit

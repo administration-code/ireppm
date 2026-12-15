@@ -354,6 +354,8 @@ label.btn[aria-disabled="true"] { opacity: .6; cursor: progress; }
 .req-facts { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px 24px; }
 .req-facts dt { font-size: .75rem; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
 .req-facts dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+.req-facts > div { min-width: 0; }
+.req-facts select { width: 100%; max-width: 100%; }
 .req-facts a { color: var(--fg); }
 .req-note { margin: 0; padding: 12px 14px; background: var(--bg); border-left: 2px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; }
 .req-actions { display: flex; gap: 8px 12px; align-items: center; flex-wrap: wrap; }

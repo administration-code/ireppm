@@ -222,6 +222,43 @@ export async function POST(request, { params }) {
         }
         return NextResponse.json({ ok: true, changed });
       }
+      case "fields-get": {
+        // A draft's text fields (labelled ones), to edit before it's sent.
+        if (row.status !== "draft" || !row.envelope_id) return NextResponse.json({ error: "Only drafts can be edited." }, { status: 400 });
+        const env = await getRecipients(row.envelope_id, true);
+        const fields = [];
+        for (const s of env.signers || []) {
+          for (const t of s.tabs?.textTabs || []) {
+            if (!t.tabLabel || /^atb\./.test(t.tabLabel) || /^Contract pm/.test(t.tabLabel)) continue;
+            fields.push({ recipientId: s.recipientId, role: s.roleName, tabId: t.tabId, label: t.tabLabel, value: t.value || "", locked: t.locked, page: Number(t.pageNumber || 0) });
+          }
+        }
+        fields.sort((a, b) => a.page - b.page || a.label.localeCompare(b.label));
+        return NextResponse.json({ ok: true, fields });
+      }
+      case "fields-set": {
+        if (row.status !== "draft" || !row.envelope_id) return NextResponse.json({ error: "Only drafts can be edited." }, { status: 400 });
+        const changes = Array.isArray(body.changes) ? body.changes.slice(0, 200) : [];
+        const byRecipient = {};
+        for (const c of changes) {
+          if (!c?.recipientId || !c?.tabId) continue;
+          (byRecipient[c.recipientId] ||= []).push({ tabId: String(c.tabId), value: String(c.value ?? "").slice(0, 4000), ...(c.locked !== undefined ? { locked: c.locked } : {}) });
+        }
+        for (const [rid, textTabs] of Object.entries(byRecipient)) await ds(`/envelopes/${row.envelope_id}/recipients/${rid}/tabs`, { method: "PUT", body: { textTabs } });
+        // Keep our record's dates in step (N4/N5 termination date, N1 increase date), entered as DD/MM/YYYY.
+        const iso = (v) => {
+          const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(String(v || "").trim());
+          return m ? `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : null;
+        };
+        const term = changes.find((c) => /^(Termination Date|Increase Date)$/i.test(c.label || ""));
+        if (term && iso(term.value)) await sb.from("signature_requests").update({ terms: { ...(row.terms || {}), effective_date: iso(term.value) } }).eq("id", id);
+        const amt = changes.find((c) => /^Amount Owing$/i.test(c.label || ""));
+        if (amt && row.kind === "N4") {
+          const n = Number(String(amt.value).replace(/[^\d.]/g, ""));
+          if (n > 0) await sb.from("signature_requests").update({ terms: { ...(row.terms || {}), ...(term && iso(term.value) ? { effective_date: iso(term.value) } : {}), amount: Math.round(n * 100) } }).eq("id", id);
+        }
+        return NextResponse.json({ ok: true, changed: changes.length });
+      }
       case "page-image": {
         if (!row.envelope_id) return NextResponse.json({ error: "No envelope." }, { status: 400 });
         const page = Math.max(1, Math.min(40, Number(body.page) || 1));

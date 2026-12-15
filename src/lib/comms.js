@@ -52,6 +52,11 @@ export async function matchParty(sb, address) {
   if (!rule && isAutomatedAddress(e)) return { party_kind: "ignored", party_email: e, party_name: "Automated sender" };
   if (rule) {
     if (rule.party_kind === "ignored") return { party_kind: "ignored", party_email: e, party_name: rule.name };
+    if (rule.party_kind === "tenant" && !rule.tenancy_id && rule.unit_id) {
+      // A unit, not a tenancy (0127): a lease out for signature, or an occupant who isn't on the lease.
+      const { data: u } = await sb.from("units").select("id, property_id").eq("id", rule.unit_id).maybeSingle();
+      return { party_kind: "tenant", party_email: e, party_name: rule.name, unit_id: u?.id || null, property_id: u?.property_id || null };
+    }
     if (rule.party_kind === "tenant") return { party_kind: "tenant", party_email: e, party_name: rule.name, ...(await unitOf(rule.tenancy_id)) };
     if (rule.party_kind === "landlord") return { party_kind: "landlord", party_email: e, party_name: rule.name, owner_id: rule.owner_id };
     if (rule.party_kind === "applicant") return { party_kind: "applicant", party_email: e, party_name: rule.name, application_id: rule.application_id };

@@ -33,11 +33,11 @@ export default function LeasingFeeSetting({ tenancyId }) {
     <div>
       <dt>Leasing fee</dt>
       <dd>
-        <select aria-label="Leasing fee" value={value} onChange={(e) => save(e.target.value)}>
-          <option value="">Charged (added when first and last are in)</option>
+        <select aria-label="Leasing fee" value={value} onChange={(e) => save(e.target.value)} style={{ width: "100%", maxWidth: "100%", minWidth: 0 }} title="Charged: added automatically when first and last are in">
+          <option value="">Charged</option>
           {Object.entries(NO_FEE_REASONS).map(([k, v]) => (
             <option key={k} value={k}>
-              No leasing fee: {v}
+              None: {v}
             </option>
           ))}
         </select>

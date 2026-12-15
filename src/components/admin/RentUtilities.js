@@ -5,6 +5,7 @@ import Link from "next/link";
 import { getBrowserClient } from "@/lib/supabase";
 import { money } from "@/lib/format";
 import { cents, primaryTenant, shortDate, tenancyAddress, todayISO } from "@/lib/rent";
+import UtilityBillSplit from "./UtilityBillSplit";
 
 // Rent page: tenants' shares of utility bills, kept apart from rent (migration 0124). Owing utilities
 // aren't rent arrears; utility payments are passed to the landlord on the statement.
@@ -16,6 +17,7 @@ function statusOf(c, today) {
 }
 
 export default function RentUtilities({ tenancies, refreshKey }) {
+  const [bump, setBump] = useState(0);
   const [rows, setRows] = useState(null);
   const [error, setError] = useState("");
   const [show, setShow] = useState("owing");
@@ -42,7 +44,7 @@ export default function RentUtilities({ tenancies, refreshKey }) {
     return () => {
       alive = false;
     };
-  }, [refreshKey]);
+  }, [refreshKey, bump]);
 
   const byTenancy = useMemo(() => new Map((tenancies || []).map((t) => [t.id, t])), [tenancies]);
   const list = useMemo(() => {
@@ -66,7 +68,6 @@ export default function RentUtilities({ tenancies, refreshKey }) {
     };
   }, [rows, today]);
 
-  if (rows && !rows.length && !topups.length && !error) return null;
 
   return (
     <section className="boxed stack" aria-labelledby="sec-utilities">
@@ -88,6 +89,7 @@ export default function RentUtilities({ tenancies, refreshKey }) {
         Utilities). Record what they pay with <Link href="/admin/rent/new">Record a Payment</Link>, or when matching an e-Transfer, choose What it&apos;s for: Utilities.
         Utility payments are passed to the landlord on the owner statement.
       </p>
+      <UtilityBillSplit tenancies={tenancies} onDone={() => setBump((n) => n + 1)} />
       {error ? <div className="warnbox">{error}</div> : null}
       {rows === null ? (
         <p className="small">Loading utilities…</p>

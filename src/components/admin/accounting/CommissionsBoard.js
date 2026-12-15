@@ -22,17 +22,18 @@ const periodKey = (p) => (p ? String(p).slice(0, 7) : "");
 
 async function loadAll(year) {
   const sb = getBrowserClient();
-  const [summary, payments] = await Promise.all([
+  const pays = (cols) => sb.from("commission_payments").select(cols).gte("paid_on", `${year - 1}-07-01`).lte("paid_on", `${year + 1}-06-30`).order("paid_on");
+  const [summary, payments0, deductions] = await Promise.all([
     sb.rpc("leasing_commissions_summary", { p_year: year }),
-    sb
-      .from("commission_payments")
-      .select("id, person, paid_on, period, amount, method, note")
-      .gte("paid_on", `${year}-01-01`)
-      .lte("paid_on", `${year}-12-31`)
-      .order("paid_on"),
+    pays("id, person, paid_on, period, amount, method, note, statement_item_id, invoice_line_id, deduction_id"),
+    // Staff pay deductions with something left to cover (0126/0127).
+    sb.from("staff_pay_deductions").select("id, person, amount, applied, note, deducted_on").is("deducted_on", null),
   ]);
   if (summary.error) throw new Error(staffMessage(summary.error, "We couldn't load commissions. Refresh the page to try again."));
-  return { ...summary.data, payments: payments.data || [] };
+  // Before migration 0127 there are no per-fee columns.
+  const payments = payments0.error ? await pays("id, person, paid_on, period, amount, method, note") : payments0;
+  const inYear = (payments.data || []).filter((p) => String(p.paid_on).slice(0, 4) === String(year));
+  return { ...summary.data, payments: inYear, allPayments: payments.data || [], perFee: !payments0.error, deductions: deductions.error ? [] : deductions.data || [] };
 }
 
 export default function CommissionsBoard({ year: yearProp }) {
@@ -70,7 +71,7 @@ export default function CommissionsBoard({ year: yearProp }) {
       downloadCsv(
         `irep-${year}-commission-payments.csv`,
         ["person", "paid_on", "month", "amount", "method", "note"],
-        data.payments.map((p) => [p.person, p.paid_on, periodKey(p.period), m2(p.amount), PAY_METHOD_LABEL[p.method] || p.method, p.note || ""])
+        data.payments.map((p) => [p.person, p.paid_on, periodKey(p.period), m2(p.amount), PAY_METHOD_LABEL[p.method] || (p.method === "deduction" ? "Staff pay deduction" : p.method), p.note || ""])
       );
     }, 400);
   }
@@ -106,7 +107,7 @@ export default function CommissionsBoard({ year: yearProp }) {
             ))}
           </div>
           <MonthsTable data={data} year={year} onChange={refresh} />
-          <SplitsList splits={data.splits} />
+          <SplitsList splits={data.splits} data={data} onChange={refresh} />
           <PaymentsList payments={data.payments} year={year} onChange={refresh} />
           <StaffPayDeductions />
         </>
@@ -417,10 +418,23 @@ function PayForm({ period, onCancel, onDone }) {
   );
 }
 
-function SplitsList({ splits }) {
+// Each leasing fee before HST: half to Rishi and half to Chuck. Each half is split again: a quarter of the fee
+// is paid to them (To pay) and a quarter repays their shareholder loan. HST is held for CRA. A share can be
+// paid by itself (date and method) or applied to a staff pay deduction, e.g. rent taken off Chuck's pay.
+function SplitsList({ splits, data, onChange }) {
+  const [open, setOpen] = useState("");
+  const paidFor = (s, person) =>
+    (data.allPayments || []).find(
+      (p) => p.person === person && ((s.statement_item_id && p.statement_item_id === s.statement_item_id) || (s.invoice_line_id && p.invoice_line_id === s.invoice_line_id))
+    );
+  const key = (s) => s.statement_item_id || s.invoice_line_id;
   return (
-    <details className="boxed">
+    <details className="boxed" open>
       <summary className="sec-title">Fees ({splits.length})</summary>
+      <p className="small" style={{ margin: "8px 0 0" }}>
+        Per fee (before HST): Rishi and Chuck each get half. A quarter of the fee is paid to each of them (To pay), and the other quarter repays their shareholder loan.
+        HST is held for CRA. Record a share as paid, or apply it to a staff pay deduction.
+      </p>
       {splits.length ? (
         <div className="ly-table-wrap" style={{ marginTop: 12 }}>
           <table className="acct-st">
@@ -430,26 +444,60 @@ function SplitsList({ splits }) {
                 <th scope="col">Property</th>
                 <th scope="col">Description</th>
                 <th scope="col" className="num">Fee</th>
-                <th scope="col" className="num">HST</th>
-                <th scope="col" className="num">Rishi commission</th>
-                <th scope="col" className="num">Chuck commission</th>
-                <th scope="col" className="num">Rishi loan</th>
-                <th scope="col" className="num">Chuck loan</th>
+                <th scope="col" className="num">HST (held)</th>
+                <th scope="col" className="num">To pay Rishi</th>
+                <th scope="col" className="num">To pay Chuck</th>
               </tr>
             </thead>
             <tbody>
               {splits.map((s) => (
-                <tr key={s.statement_item_id || s.invoice_line_id}>
-                  <td>{monthLabel(s.period)}</td>
-                  <td>{s.address}</td>
-                  <td>{s.description || "Leasing fee"}</td>
-                  <td className="num">{dollars(s.fee)}</td>
-                  <td className="num">{dollars(s.hst)}</td>
-                  <td className="num">{dollars(s.rishi_commission)}</td>
-                  <td className="num">{dollars(s.chuck_commission)}</td>
-                  <td className="num">{dollars(s.rishi_loan)}</td>
-                  <td className="num">{dollars(s.chuck_loan)}</td>
-                </tr>
+                <Fragment key={key(s)}>
+                  <tr>
+                    <td>{monthLabel(s.period)}</td>
+                    <td>{s.address}</td>
+                    <td>{s.description || "Leasing fee"}</td>
+                    <td className="num">{dollars(s.fee)}</td>
+                    <td className="num">{dollars(s.hst)}</td>
+                    {["Rishi", "Chuck"].map((person) => {
+                      const amt = person === "Rishi" ? s.rishi_commission : s.chuck_commission;
+                      const loan = person === "Rishi" ? s.rishi_loan : s.chuck_loan;
+                      const paid = paidFor(s, person);
+                      return (
+                        <td key={person} className="num">
+                          <b>{dollars(amt)}</b>
+                          <span className="small sub-line">+ {dollars(loan)} to loan</span>
+                          {paid ? (
+                            <span className="small sub-line">
+                              ✓ {paid.method === "deduction" ? "Applied to deduction" : `Paid ${shortDate(paid.paid_on)}`}
+                            </span>
+                          ) : data.perFee ? (
+                            <button type="button" className="link-btn small" onClick={() => setOpen(open === `${key(s)}|${person}` ? "" : `${key(s)}|${person}`)}>
+                              Record…
+                            </button>
+                          ) : null}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                  {["Rishi", "Chuck"].map((person) =>
+                    open === `${key(s)}|${person}` ? (
+                      <tr key={person}>
+                        <td colSpan={7}>
+                          <SharePayForm
+                            split={s}
+                            person={person}
+                            deductions={(data.deductions || []).filter((d) => d.person === person.toLowerCase() && Number(d.amount) - Number(d.applied || 0) > 0.005)}
+                            onCancel={() => setOpen("")}
+                            onDone={() => {
+                              setOpen("");
+                              onChange();
+                            }}
+                          />
+                        </td>
+                      </tr>
+                    ) : null
+                  )}
+                </Fragment>
               ))}
             </tbody>
           </table>
@@ -460,6 +508,88 @@ function SplitsList({ splits }) {
         </p>
       )}
     </details>
+  );
+}
+
+function SharePayForm({ split, person, deductions, onCancel, onDone }) {
+  const id = useId();
+  const amount = person === "Rishi" ? split.rishi_commission : split.chuck_commission;
+  const [f, setF] = useState({ paid_on: todayISO(), method: "etransfer", deduction: deductions[0]?.id || "", note: "" });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
+  async function submit(e) {
+    e.preventDefault();
+    if (f.method === "deduction" && !f.deduction) return setError("Choose the deduction.");
+    setBusy(true);
+    setError("");
+    const { error: err } = await getBrowserClient().rpc("pay_leasing_fee_share", {
+      p_statement_item_id: split.statement_item_id || null,
+      p_invoice_line_id: split.invoice_line_id || null,
+      p_person: person,
+      p_paid_on: f.paid_on,
+      p_method: f.method,
+      p_deduction_id: f.method === "deduction" ? f.deduction : null,
+      p_note: f.note.trim() || null,
+    });
+    setBusy(false);
+    if (err) return setError(staffMessage(err, "That didn't save. Try again."));
+    onDone();
+  }
+  return (
+    <form className="acct-inline-form" onSubmit={submit} aria-label={`Record ${person}'s share`}>
+      <p className="small">
+        {person}&apos;s share of this fee: {dollars(amount)} to pay, plus {dollars(person === "Rishi" ? split.rishi_loan : split.chuck_loan)} recorded as a loan repayment.
+      </p>
+      <div className="acct-map-grid">
+        <div className="field">
+          <label htmlFor={`${id}-d`}>Date</label>
+          <input id={`${id}-d`} type="date" value={f.paid_on} onChange={set("paid_on")} required />
+        </div>
+        <div className="field">
+          <label htmlFor={`${id}-m`}>How</label>
+          <select id={`${id}-m`} value={f.method} onChange={set("method")}>
+            {Object.entries(PAY_METHOD_LABEL).map(([k, label]) => (
+              <option key={k} value={k}>
+                {label}
+              </option>
+            ))}
+            <option value="deduction" disabled={!deductions.length}>
+              Applied to a staff pay deduction{deductions.length ? "" : " (none open)"}
+            </option>
+          </select>
+        </div>
+        {f.method === "deduction" ? (
+          <div className="field">
+            <label htmlFor={`${id}-x`}>Deduction</label>
+            <select id={`${id}-x`} value={f.deduction} onChange={set("deduction")}>
+              {deductions.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.note || "Deduction"} · {dollars(Number(d.amount) - Number(d.applied || 0))} left
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : null}
+        <div className="field">
+          <label htmlFor={`${id}-n`}>Note</label>
+          <input id={`${id}-n`} value={f.note} onChange={set("note")} />
+        </div>
+      </div>
+      {error ? (
+        <p className="err" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <div className="acct-inline-actions">
+        <button type="submit" className="btn primary" disabled={busy}>
+          {busy ? "Saving…" : "Record"}
+        </button>
+        <button type="button" className="btn ghost" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </form>
   );
 }
 
@@ -487,7 +617,7 @@ function PaymentsList({ payments, year, onChange }) {
               <span className="acct-line-main">
                 <span>
                   <b>{p.person}</b>
-                  {p.period ? ` · ${monthLabel(p.period)}` : ""} · {PAY_METHOD_LABEL[p.method] || p.method}
+                  {p.period ? ` · ${monthLabel(p.period)}` : ""} · {PAY_METHOD_LABEL[p.method] || (p.method === "deduction" ? "Staff pay deduction" : p.method)}
                 </span>
                 {p.note ? <span className="acct-line-sub">{p.note}</span> : null}
               </span>

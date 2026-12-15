@@ -8,6 +8,7 @@ import { LABELS, gmailLink } from "@/components/admin/comms/Communications";
 
 const KINDS = [
   ["tenant", "Tenant"],
+  ["unit", "Unit (lease out for signature, or occupant not on the lease)"],
   ["landlord", "Landlord"],
   ["partner", "Partner or contractor"],
   ["applicant", "Applicant"],
@@ -18,6 +19,7 @@ const KINDS = [
 function Assign({ group, options, onDone }) {
   const [kind, setKind] = useState("tenant");
   const [target, setTarget] = useState("");
+  const [vendor, setVendor] = useState({ name: group.name || "", company: "", trade: "" });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const list = options[kind] || [];
@@ -29,7 +31,14 @@ function Assign({ group, options, onDone }) {
     const res = await fetch("/api/admin/email-rules", {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${data?.session?.access_token || ""}` },
-      body: JSON.stringify({ email: group.email, party_kind: kind, target_id: target || null, name: chosen?.name || group.name, subject: group.items?.[0]?.subject || "" }),
+      body: JSON.stringify({
+        email: group.email,
+        party_kind: kind,
+        target_id: target || null,
+        name: chosen?.name || (kind === "partner" && target === "new" ? vendor.name : group.name),
+        subject: group.items?.[0]?.subject || "",
+        ...(kind === "partner" && target === "new" ? { new_name: vendor.name, new_company: vendor.company, new_trade: vendor.trade } : {}),
+      }),
     });
     const out = await res.json().catch(() => ({}));
     setBusy(false);
@@ -50,12 +59,20 @@ function Assign({ group, options, onDone }) {
         <select aria-label="Choose" value={target} onChange={(e) => setTarget(e.target.value)} style={{ maxWidth: 360 }}>
           <option value="">Choose…</option>
           {kind === "lead" ? <option value="new">+ Add as a new lead{group.name ? ` (${group.name})` : ""}</option> : null}
+          {kind === "partner" ? <option value="new">+ Add a new contractor or vendor</option> : null}
           {list.map((o) => (
             <option key={o.id} value={o.id}>
               {o.label}
             </option>
           ))}
         </select>
+      ) : null}
+      {kind === "partner" && target === "new" ? (
+        <>
+          <input aria-label="Contact name" placeholder="Name" value={vendor.name} onChange={(e) => setVendor((v) => ({ ...v, name: e.target.value }))} />
+          <input aria-label="Company" placeholder="Company (optional)" value={vendor.company} onChange={(e) => setVendor((v) => ({ ...v, company: e.target.value }))} />
+          <input aria-label="What they do" placeholder="e.g. cleaning, billing" value={vendor.trade} onChange={(e) => setVendor((v) => ({ ...v, trade: e.target.value }))} />
+        </>
       ) : null}
       <button type="button" className="btn sm" disabled={busy || (kind !== "ignored" && !target)} onClick={save}>
         {busy ? "Saving…" : "Assign and Remember"}
@@ -84,13 +101,26 @@ export default function UnmatchedEmails() {
     load();
     (async () => {
       const sb = getBrowserClient();
-      const [tenancies, owners, partners, apps, leads] = await Promise.all([
+      const [tenancies, owners, partners, apps, leads, units, leases] = await Promise.all([
         loadTenancyOptions({ includePast: true }).catch(() => []),
         sb.from("owners").select("id, name, email").order("name"),
         sb.from("partners").select("id, name, company").eq("active", true).order("name"),
         sb.from("applications").select("id, applicant_name, applicant_email, created_at").order("created_at", { ascending: false }).limit(200),
         sb.from("landlord_inquiries").select("id, name, email, property_address, created_at").order("created_at", { ascending: false }).limit(200),
+        sb.from("units").select("id, label, property:properties(address, archived)"),
+        sb.from("signature_requests").select("unit_id, title, recipients, status").eq("kind", "lease").in("status", ["draft", "sent", "delivered"]),
       ]);
+      // Units with a lease out for signature first, labelled with who it's for.
+      const pending = new Map();
+      for (const l of leases.data || []) {
+        if (!l.unit_id) continue;
+        const who = (Array.isArray(l.recipients) ? l.recipients : []).filter((r) => /tenant/i.test(r.role || "")).map((r) => r.name).filter(Boolean).join(", ");
+        pending.set(l.unit_id, who || l.title || "lease out");
+      }
+      const unitOpts = (units.data || [])
+        .filter((u) => u.property && !u.property.archived && !/^Other \(/.test(u.label || ""))
+        .map((u) => ({ id: u.id, name: null, pending: pending.has(u.id), label: `${u.property.address}, ${u.label}${pending.has(u.id) ? ` · lease out for signature (${pending.get(u.id)})` : ""}` }))
+        .sort((a, b) => Number(b.pending) - Number(a.pending) || a.label.localeCompare(b.label, "en", { numeric: true }));
       setOptions({
         tenant: tenancies.map((t) => {
           const names = (t.tenancy_tenants || []).map((p) => p.full_name).join(", ");
@@ -100,6 +130,7 @@ export default function UnmatchedEmails() {
         partner: (partners.data || []).map((p) => ({ id: p.id, name: p.company || p.name, label: [p.name, p.company].filter(Boolean).join(" · ") })),
         applicant: (apps.data || []).map((a) => ({ id: a.id, name: a.applicant_name, label: `${a.applicant_name || "Applicant"} · ${String(a.created_at).slice(0, 10)}` })),
         lead: (leads.data || []).map((l) => ({ id: l.id, name: l.name, label: [l.name, l.property_address, String(l.created_at).slice(0, 10)].filter(Boolean).join(" · ") })),
+        unit: unitOpts,
       });
     })();
   }, []);

@@ -164,3 +164,29 @@ export async function partnerTaskReply(sb, partner, taskId, note) {
   }
   return { ok: true };
 }
+
+// Staff edited a task that's in a partner's portal: one "task updated" notification and email (no new task).
+export async function partnerTaskUpdated(sb, taskId) {
+  const { data: task } = await sb.from("staff_tasks").select("id, title, detail, due_date, partner_id, property_id, unit_id, tenancy_id, status").eq("id", taskId).maybeSingle();
+  if (!task?.partner_id || !["open", "waiting"].includes(task.status)) return { skipped: true };
+  const { data: partner } = await sb.from("partners").select("id, name, email, active").eq("id", task.partner_id).maybeSingle();
+  if (!partner?.active) return { skipped: true };
+  const place = await taskPlace(sb, task);
+  await pushTo(sb, { partnerId: partner.id }, { title: "Task updated", body: [task.title, place, task.due_date ? `by ${task.due_date}` : ""].filter(Boolean).join(" · "), url: "/agent/tasks", tag: `task-${task.id}` });
+  if (partner.email && mailConfigured()) {
+    const due = task.due_date ? new Date(`${task.due_date}T12:00:00`).toLocaleDateString("en-CA", { weekday: "short", month: "short", day: "numeric" }) : "";
+    const rows = [["Task", task.title], ...(place ? [["Property", place]] : []), ...(task.detail ? [["Details", task.detail]] : []), ...(due ? [["Due", due]] : [])];
+    const link = { href: `${SITE.url}/agent/tasks`, label: "Open My Tasks" };
+    await mailer()
+      .emails.send({
+        from: FROM,
+        to: [partner.email],
+        replyTo: SITE.email,
+        subject: `Task updated: ${task.title}`.slice(0, 150),
+        html: renderEmail({ heading: "Task Updated", intro: `Hi ${first(partner.name)}, the office changed this task. Here's the latest.`, rows, link }),
+        text: renderText({ heading: "Task Updated", rows, link }),
+      })
+      .catch(() => null);
+  }
+  return { ok: true };
+}

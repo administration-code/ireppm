@@ -28,8 +28,9 @@ export const NAV_GROUPS = [
     label: "Email",
     items: [
       { key: "inbox", label: "Inbox", href: "/admin/inbox", count: "inboxNew", note: "new" },
-      { key: "unmatched-emails", label: "Unmatched Emails", href: "/admin/inbox/unmatched", count: "emailsUnmatched", note: "to assign" },
-      { key: "emails", label: "Drafts and Templates", href: "/admin/emails", count: "emailDrafts", note: "drafts" },
+      // Muted: shown inside the menu only, so the Email badge is just new Inbox emails.
+      { key: "unmatched-emails", label: "Unmatched Emails", href: "/admin/inbox/unmatched", count: "emailsUnmatched", note: "to assign", muted: true },
+      { key: "emails", label: "Drafts and Templates", href: "/admin/emails", count: "emailDrafts", note: "drafts", muted: true },
     ],
   },
   {

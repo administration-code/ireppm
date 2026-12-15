@@ -6,7 +6,7 @@ import { rematchAddress } from "@/lib/comms";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const KINDS = { tenant: "tenancy_id", landlord: "owner_id", applicant: "application_id", partner: "partner_id", lead: "lead_id", ignored: null };
+const KINDS = { tenant: "tenancy_id", unit: "unit_id", landlord: "owner_id", applicant: "application_id", partner: "partner_id", lead: "lead_id", ignored: null };
 
 // Staff: assign an email address to a tenant, landlord, applicant, partner or landlord lead (or ignore it).
 // target_id "new" with party_kind "lead" adds a new lead from the email.
@@ -36,10 +36,24 @@ export async function POST(request) {
     if (leadErr) return NextResponse.json({ error: "Couldn't add the lead." }, { status: 400 });
     body.target_id = lead.id;
   }
+  // "+ Add a new contractor or vendor" (e.g. a billing company, turnover cleaners): a partner record with no
+  // email of its own (so it can't sign in to the agent portal); this address is linked to it by the rule.
+  if (body.party_kind === "partner" && body.target_id === "new") {
+    const name = String(body.new_name || body.name || email.split("@")[0]).trim().slice(0, 200);
+    const { data: p, error: pErr } = await sb
+      .from("partners")
+      .insert({ name, company: body.new_company ? String(body.new_company).slice(0, 200) : null, trades: body.new_trade ? [String(body.new_trade).slice(0, 60)] : null, active: true, notes: `Added from Unmatched Emails (${email}).` })
+      .select("id")
+      .single();
+    if (pErr) return NextResponse.json({ error: `Couldn't add the contractor: ${pErr.message}` }, { status: 400 });
+    body.target_id = p.id;
+    body.name = name;
+  }
   if (col && !body.target_id) return NextResponse.json({ error: "Choose who this is." }, { status: 400 });
+  const unitRule = body.party_kind === "unit";
   const rule = {
     email,
-    party_kind: body.party_kind,
+    party_kind: unitRule ? "tenant" : body.party_kind,
     tenancy_id: null,
     owner_id: null,
     application_id: null,
@@ -48,9 +62,19 @@ export async function POST(request) {
     name: body.name ? String(body.name).slice(0, 200) : null,
     created_by: staff.id,
   };
-  if (col) rule[col] = body.target_id;
-  const { error } = await sb.from("email_address_rules").upsert(rule, { onConflict: "email" });
-  if (error) return NextResponse.json({ error: /lead/.test(error.message || "") ? "Leads aren't switched on yet: run migration 0103." : error.message }, { status: 400 });
+  if (unitRule) rule.unit_id = body.target_id;
+  else if (col) rule[col] = body.target_id;
+  if (!unitRule) rule.unit_id = null;
+  let { error } = await sb.from("email_address_rules").upsert(rule, { onConflict: "email" });
+  if (error && !unitRule && /unit_id/.test(error.message || "")) {
+    delete rule.unit_id; // before migration 0127
+    ({ error } = await sb.from("email_address_rules").upsert(rule, { onConflict: "email" }));
+  }
+  if (error)
+    return NextResponse.json(
+      { error: unitRule && /unit_id|check/.test(error.message || "") ? "Run migration 0127 to link an address to a unit." : /lead/.test(error.message || "") ? "Leads aren't switched on yet: run migration 0103." : error.message },
+      { status: 400 }
+    );
   try {
     const party = await rematchAddress(sb, email);
     return NextResponse.json({ ok: true, party });

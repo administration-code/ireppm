@@ -1,5 +1,6 @@
 "use client";
 
+import { billName, emailUtilityShare } from "@/lib/utility-notice";
 import { allocateRentLedger } from "@/lib/rent-allocation";
 import { Fragment, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
@@ -432,6 +433,7 @@ function ChargeForm({ tenancyId, charge, onCancel, onSaved }) {
     description: charge?.description || "",
     amount: charge ? String(Number(charge.amount)) : "",
     due_on: charge?.due_on || "",
+    notify: true,
   }));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -458,6 +460,16 @@ function ChargeForm({ tenancyId, charge, onCancel, onSaved }) {
     setBusy(false);
     if (saveError?.code === "23505") return setError("There's already a rent charge for that month.");
     if (saveError || !data?.length) return setError(lockedMessage(saveError, "That charge didn't save. Try again."));
+    // A new utility charge: email the tenants their share, amount and due date (if ticked).
+    if (!charge && form.kind === "utility" && form.notify && row.amount > 0) {
+      setBusy(true);
+      const problem = await emailUtilityShare({ tenancyId, chargeId: data[0].id, bill: billName(row.description), amount: row.amount, dueOn: form.due_on });
+      setBusy(false);
+      if (problem) {
+        setError(`The charge is saved, but the email didn't go: ${problem}`);
+        return;
+      }
+    }
     return onSaved();
   }
 
@@ -507,6 +519,12 @@ function ChargeForm({ tenancyId, charge, onCancel, onSaved }) {
           A last month&apos;s rent top-up isn&apos;t rent: it&apos;s left out of rent arrears and N4s, and it&apos;s cleared when the tenant&apos;s payment is recorded as
           &ldquo;Last month&apos;s rent deposit&rdquo;.
         </p>
+      ) : null}
+      {form.kind === "utility" && !charge ? (
+        <label className="consent">
+          <input type="checkbox" checked={form.notify} onChange={(e) => setForm((f) => ({ ...f, notify: e.target.checked }))} />
+          <span className="small">Email the tenants their share, the amount and the due date (from administration@)</span>
+        </label>
       ) : null}
       {form.kind === "utility" ? (
         <p className="small" style={{ margin: 0 }}>

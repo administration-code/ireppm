@@ -29,6 +29,7 @@ export default function Tasks() {
   const [staff, setStaff] = useState([]);
   const [me, setMe] = useState(null);
   const [who, setWho] = useState(null); // "mine" | "all" | "unassigned"
+  const [editing, setEditing] = useState(null); // { id, title, detail, due_date, property_id, tell }
   useEffect(() => {
     (async () => {
       const sb = getBrowserClient();
@@ -263,6 +264,69 @@ export default function Tasks() {
                   <p style={{ whiteSpace: "pre-wrap" }}>{t.data.body}</p>
                 </details>
               ) : null}
+              {editing?.id === t.id ? (
+                <form
+                  className="stack"
+                  style={{ gap: 8 }}
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (!editing.title.trim()) return setMsg("The task needs a title.");
+                    const { error } = await getBrowserClient()
+                      .from("staff_tasks")
+                      .update({ title: editing.title.trim(), detail: editing.detail.trim() || null, due_date: editing.due_date || null, property_id: editing.property_id || null })
+                      .eq("id", t.id);
+                    if (error) return setMsg(error.message);
+                    if (t.partner_id && editing.tell) {
+                      const { data } = await getBrowserClient().auth.getSession();
+                      await fetch(`/api/admin/tasks/${t.id}/updated`, { method: "POST", headers: { Authorization: `Bearer ${data?.session?.access_token || ""}` } }).catch(() => null);
+                    }
+                    setEditing(null);
+                    setMsg("");
+                    load();
+                  }}
+                >
+                  <div className="form-grid">
+                    <div className="field">
+                      <label htmlFor={`te-t-${t.id}`}>Task</label>
+                      <input id={`te-t-${t.id}`} value={editing.title} onChange={(e) => setEditing((x) => ({ ...x, title: e.target.value }))} />
+                    </div>
+                    <div className="field">
+                      <label htmlFor={`te-due-${t.id}`}>Due</label>
+                      <input id={`te-due-${t.id}`} type="date" value={editing.due_date} onChange={(e) => setEditing((x) => ({ ...x, due_date: e.target.value }))} />
+                    </div>
+                    <div className="field">
+                      <label htmlFor={`te-p-${t.id}`}>Property</label>
+                      <select id={`te-p-${t.id}`} value={editing.property_id} onChange={(e) => setEditing((x) => ({ ...x, property_id: e.target.value }))}>
+                        <option value="">None</option>
+                        {properties.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.address}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  <div className="field">
+                    <label htmlFor={`te-d-${t.id}`}>Details</label>
+                    <textarea id={`te-d-${t.id}`} rows={3} value={editing.detail} onChange={(e) => setEditing((x) => ({ ...x, detail: e.target.value }))} />
+                  </div>
+                  {t.partner_id ? (
+                    <label className="consent">
+                      <input type="checkbox" checked={editing.tell} onChange={(e) => setEditing((x) => ({ ...x, tell: e.target.checked }))} />
+                      <span className="small">Let {(partnerName(t.partner_id).match(/\((\w+)\)/) || [])[1] || partnerName(t.partner_id).split(" ")[0]} know it changed (one notification, not a new task)</span>
+                    </label>
+                  ) : null}
+                  <div className="req-actions">
+                    <button type="submit" className="btn primary sm">
+                      Save
+                    </button>
+                    <button type="button" className="btn ghost sm" onClick={() => setEditing(null)}>
+                      Cancel
+                    </button>
+                  </div>
+                  <span className="small">To change who it&apos;s assigned to, use the Assign list.</span>
+                </form>
+              ) : null}
               {tab === "open" ? (
                 <div className="req-actions">
                   {t.data?.body || t.data?.template ? (
@@ -294,6 +358,13 @@ export default function Tasks() {
                       Not waiting
                     </button>
                   )}
+                  <button
+                    type="button"
+                    className="link-btn small"
+                    onClick={() => setEditing({ id: t.id, title: t.title || "", detail: t.detail || "", due_date: t.due_date || "", property_id: t.property_id || "", tell: Boolean(t.partner_id) })}
+                  >
+                    Edit
+                  </button>
                   <button type="button" className="link-btn small" onClick={() => update(t.id, { status: "dismissed" })}>
                     Dismiss
                   </button>
