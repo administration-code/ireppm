@@ -7,6 +7,7 @@ import { isSpecialUnit } from "@/lib/maintenance-units";
 import { PROPERTY_SELECT, UNIT_FIELDS, openApplicantsByUnit, propertyTitle } from "@/lib/admin-properties";
 import PropertyAddons from "./PropertyAddons";
 import PropertyFeeSchedule from "./PropertyFeeSchedule";
+import AgreementHistory from "./AgreementHistory";
 import PropertyAgents from "./PropertyAgents";
 import PropertyForm from "./PropertyForm";
 import PropertyMaintenance from "./PropertyMaintenance";
@@ -23,6 +24,7 @@ const UNIT_SELECT = `${UNIT_FIELDS}, tenancies(id, status, rent, start_date, ten
 export default function PropertyEditor({ id, initialOwnerId }) {
   const [state, setState] = useState({ loading: true, property: null, units: [], error: "" });
   const [adding, setAdding] = useState(false);
+  const [feeKey, setFeeKey] = useState(0);
 
   useEffect(() => {
     let alive = true;
@@ -97,13 +99,22 @@ export default function PropertyEditor({ id, initialOwnerId }) {
       ) : null}
 
       <PropertyForm
-        key={property.id}
+        key={`${property.id}-${feeKey}`}
         property={property}
         initialOwnerId={initialOwnerId}
         onSaved={(p) => setState((s) => ({ ...s, property: p }))}
       />
 
-      <PropertyFeeSchedule propertyId={property.id} currentFee={property.monthly_fee} />
+      <AgreementHistory
+        property={property}
+        onRecorded={async () => {
+          // The renewal moved the Agreement start / First year end and scheduled a fee change.
+          const { data } = await getBrowserClient().from("properties").select(PROPERTY_SELECT).eq("id", property.id).maybeSingle();
+          if (data) setState((s) => ({ ...s, property: data }));
+          setFeeKey((k) => k + 1);
+        }}
+      />
+      <PropertyFeeSchedule key={`fees-${feeKey}`} propertyId={property.id} currentFee={property.monthly_fee} />
       <PropertyAddons propertyId={property.id} />
       <PropertyAgents propertyId={property.id} />
 

@@ -22,6 +22,7 @@ import OwnerExpensesCard from "./OwnerExpensesCard";
 import OwnerComplaintsCard from "./OwnerComplaintsCard";
 import OwnerFaqCard from "./OwnerFaqCard";
 import OwnerInvoicesCard from "./OwnerInvoicesCard";
+import OwnerAgreements from "./OwnerAgreements";
 import EmailPrefs from "@/components/EmailPrefs";
 
 async function loadPortal() {
@@ -240,6 +241,8 @@ export default function OwnerHome() {
           </table>
         </div>
       </section>
+
+      {leasingOnly ? null : <OwnerAgreements />}
 
       {leasingOnly ? null : (
         <>

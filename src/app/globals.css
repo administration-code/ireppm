@@ -1375,3 +1375,4 @@ fieldset.boxed:disabled input, fieldset.boxed:disabled select, fieldset.boxed:di
 .cmp-timeline li.cmp-tl-follow_up::before { border-color: var(--red); }
 .cmp-timeline li.cmp-tl-note { color: var(--muted); }
 .cmp-timeline li .link-btn { justify-self: start; }
+.nowrap { white-space: nowrap; }

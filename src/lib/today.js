@@ -5,6 +5,7 @@ import { lateApplications } from "@/lib/application-turnaround";
 import { lawnSnowBoard } from "@/lib/lawn-snow";
 import { inspectionsDue, managedOf, needsInspection } from "@/lib/inspection-due";
 import { applicantNames, currentLease, waitingOn } from "@/lib/applicants";
+import { RENEWAL_REVIEW_DAYS, termLabel } from "@/lib/agreements";
 
 // The start-of-day list: short plain lines, one page, for staff and the AI assistant.
 const T = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Toronto" });
@@ -326,6 +327,35 @@ export async function buildToday(sb) {
       "Dashboard"
     ),
   });
+
+  // 6a. Agreement History (0129): the term in force ends within 60 days and no renewal is recorded yet.
+  {
+    const { data: terms, error: termErr } = await sb
+      .from("property_agreements")
+      .select("property_id, term_no, term_start, term_end, option, property:properties(address, archived, is_practice)");
+    if (!termErr && terms?.length) {
+      const latest = new Map();
+      for (const t of terms) if (!latest.has(t.property_id) || t.term_no > latest.get(t.property_id).term_no) latest.set(t.property_id, t);
+      const due = [...latest.values()]
+        // From 60 days before the end until 30 days after (older ones are month to month).
+        .filter((t) => t.term_end && !t.property?.archived && !t.property?.is_practice && t.term_end <= addDays(today, RENEWAL_REVIEW_DAYS) && t.term_end >= addDays(today, -30))
+        .filter((t) => !t.term_start || t.term_start <= today)
+        .sort((a, b) => a.term_end.localeCompare(b.term_end));
+      if (due.length)
+        sections.push({
+          title: `Renewal review due (${due.length})`,
+          lines: cap(
+            due.map((t) => {
+              const d = days(today, t.term_end);
+              const when = t.term_end < today ? `ended ${md(t.term_end)}, no renewal recorded` : `ends ${md(t.term_end)} (${d}d)`;
+              return `${t.property?.address}: ${termLabel(t.term_no)} ${when}. Offer another locked-in year at a discount, or move to standard terms.`;
+            }),
+            "Properties"
+          ),
+          href: "/admin/properties",
+        });
+    }
+  }
 
   // 7. Payments needing a match
   const [{ data: unmatched }, { data: pend }] = await Promise.all([
