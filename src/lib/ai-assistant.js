@@ -107,7 +107,9 @@ async function runTool(sb, name, input, userId) {
         .maybeSingle(),
       sb.from("tenancy_balances").select("balance").eq("tenancy_id", id).maybeSingle(),
       sb.from("rent_collection").select("period, due, paid, outstanding").eq("tenancy_id", id).gt("outstanding", 0.004).order("period"),
-      sb.from("payments").select("received_on, amount, method, period, kind").eq("tenancy_id", id).eq("status", "matched").order("received_on", { ascending: false }).limit(5),
+      // Payments that came through PayProp are never sent to the AI (PayProp API licence): only the
+      // portal's own totals (balance, months owing) include them.
+      sb.from("payments").select("received_on, amount, method, period, kind").eq("tenancy_id", id).eq("status", "matched").neq("method", "payprop").order("received_on", { ascending: false }).limit(5),
       sb.from("notices").select("form, served_on, effective_date, status").eq("tenancy_id", id).order("served_on", { ascending: false }).limit(5),
       sb.from("maintenance_requests").select("title, status, created_at").eq("tenancy_id", id).not("status", "in", "(completed,cancelled)").limit(5),
     ]);

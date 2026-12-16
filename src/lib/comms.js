@@ -125,6 +125,8 @@ export async function labelEmail(sb, email, party, { ai = true } = {}) {
   if (hits.length === 1) return { category: hits[0], label_source: "rule" };
   if (subjectHits.length === 1) return { category: subjectHits[0], label_source: "rule" };
   if (!hits.length && party?.party_kind === "landlord") return { category: "landlord", label_source: "rule" };
+  // Mail from PayProp is labelled by rules only: PayProp data is never sent to the AI.
+  if (/@([\w-]+\.)*payprop\.(com|ca|co\.uk)$/i.test(String(email.from_email || ""))) return { category: hits[0] || "rent", label_source: "rule" };
   if (ai && aiConfigured()) {
     try {
       const c = await classifyEmail(sb, { from: email.from_email || "", subject: email.subject, snippet: email.body || email.snippet });
