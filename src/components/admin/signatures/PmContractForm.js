@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import SendButtons from "@/components/admin/signatures/SendButtons";
-import { MAX_OWNERS, looksCorporate, pmContractFees } from "@/lib/docusign-templates";
+import { MAX_OWNERS, lawnSnowRateForLot, looksCorporate, pmContractFees } from "@/lib/docusign-templates";
 import { placeOf } from "@/lib/signature-context";
 import { getBrowserClient } from "@/lib/supabase";
 
@@ -59,13 +59,21 @@ export default function PmContractForm({ ctx }) {
   const [fillLeases, setFillLeases] = useState(true);
   const [leaseRows, setLeaseRows] = useState(null);
   const [addons, setAddons] = useState([]);
+  // Lawn & snow: the property's agreed price, else the lot-size rate (custom at 12,500 sq ft or more).
+  const lot = Number(p?.lot_size_sqft) || null;
+  const [snowPrice, setSnowPrice] = useState("");
   useEffect(() => {
     if (!p?.id) return;
     getBrowserClient()
       .from("property_addons")
-      .select("addon_key")
+      .select("addon_key, monthly_price")
       .eq("property_id", p.id)
-      .then(({ data }) => setAddons((data || []).map((a) => a.addon_key)));
+      .then(({ data }) => {
+        setAddons((data || []).map((a) => a.addon_key));
+        const snow = (data || []).find((a) => a.addon_key === "snow_lawn");
+        const price = snow?.monthly_price != null ? Number(snow.monthly_price) : lawnSnowRateForLot(p.lot_size_sqft);
+        setSnowPrice(price != null ? String(price) : "");
+      });
     getBrowserClient()
       .from("units")
       .select("label, status, tenancies(status, tenancy_tenants(full_name))")
@@ -83,12 +91,21 @@ export default function PmContractForm({ ctx }) {
       );
   }, [p?.id]);
   const fees = useMemo(
-    () => pmContractFees({ leases: c.leases, addons, monthlyDiscount: c.monthly_discount, customFee: p?.custom_fee ? p.monthly_fee : null }),
-    [c.leases, c.monthly_discount, addons, p?.custom_fee, p?.monthly_fee]
+    () =>
+      pmContractFees({
+        leases: c.leases,
+        addons,
+        monthlyDiscount: c.monthly_discount,
+        customFee: p?.custom_fee ? p.monthly_fee : null,
+        addonPrices: { snow_lawn: Number(snowPrice) || null },
+      }),
+    [c.leases, c.monthly_discount, addons, p?.custom_fee, p?.monthly_fee, snowPrice]
   );
 
   const getForm = () => {
     if (!p?.id) throw new Error("Start the contract from a property page.");
+    if (addons.includes("snow_lawn") && !(Number(snowPrice) > 0))
+      throw new Error("Enter the lawn & snow monthly price (a custom rate for a lot of 12,500 sq ft or more).");
     return {
       place: p.address,
       property_id: p.id,
@@ -104,6 +121,7 @@ export default function PmContractForm({ ctx }) {
         monthly_discount: Number(c.monthly_discount) || 0,
         fill_leases: fillLeases,
         custom_fee: p?.custom_fee ? Number(p.monthly_fee) || null : null,
+        ...(addons.includes("snow_lawn") ? { addon_prices: { snow_lawn: Number(snowPrice) } } : {}),
       },
     };
   };
@@ -222,6 +240,16 @@ export default function PmContractForm({ ctx }) {
             <input id="pm-disc" inputMode="decimal" value={c.monthly_discount} onChange={setField("monthly_discount")} />
           </div>
         </div>
+        {addons.includes("snow_lawn") ? (
+          <div className="field" style={{ maxWidth: 420 }}>
+            <label htmlFor="pm-snow">Lawn & snow monthly price ($)</label>
+            <input id="pm-snow" inputMode="decimal" value={snowPrice} onChange={(e) => setSnowPrice(e.target.value)} />
+            <span className="small">
+              $50 under 4,500 sq ft, $75 under 12,500 sq ft, custom rate at 12,500 sq ft or more.{" "}
+              {lot ? `This lot: ${lot.toLocaleString("en-CA")} sq ft${lot >= 12500 ? " (custom rate: enter it)" : ""}.` : "Lot size not recorded on the property."}
+            </span>
+          </div>
+        ) : null}
         <p className="small" style={{ margin: 0 }}>
           Schedule A: management {money(fees.management)}
           {Object.entries(fees.services).map(([k, v]) => `, ${ADDON_NAMES[k] || k} ${money(v)}`).join("")}

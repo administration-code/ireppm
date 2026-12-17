@@ -455,7 +455,7 @@ const svc = (name, rest, rate, term, monthly, italic) =>
 body.push(
   table([21, 208, 89, 60, 90], [
     row([head("", 21), head("Service", 208), head("Fixed rate", 89, { align: AlignmentType.CENTER }), head("Min. term", 60, { align: AlignmentType.CENTER }), head("Monthly", 90, { align: AlignmentType.CENTER })]),
-    svc("Lawn maintenance & snow removal", " — monthly plan", "$50.00 / month", "1 year", "[[pmfsnow]]"),
+    svc("Lawn maintenance & snow removal", " — monthly plan", "By lot size (B1.2)", "1 year", "[[pmfsnow]]"),
     svc("Lawn maintenance & snow removal", " — per service (no monthly plan)", "$75.00 per service", "None", "As used"),
     svc("Security package", " — 1–2 exterior cameras", "$15.00 / month", "None", "[[pmfsec]]"),
     svc("Security package", " — one-time installation", "$100.00 one time", "—", "", true),
@@ -507,8 +507,8 @@ body.push(P("The following terms apply only to services selected in Schedule A. 
 
 body.push(SUB("B1. Lawn maintenance and snow removal"));
 C("B1.1", "The Manager arranges service through a contractor to the standard required by the applicable municipal by-laws governing grass height, weed control, and the clearing of snow and ice from walkways and driveways within the times those by-laws require.");
-C("B1.2", "Monthly plan: $50.00 per month, committed for a minimum term of one (1) year. The monthly rate covers all attendances required to meet the by-law standard during that month.");
-C("B1.3", "Per-service option: where the Landlord is not on the monthly plan, service is charged at $75.00 per attendance, billed in the month it is performed. There is no minimum term.");
+C("B1.2", "Monthly plan, priced by the lot size of the Property: $50.00 per month for a lot under 4,500 sq ft; $75.00 per month for a lot of 4,500 sq ft up to 12,500 sq ft; and, for a lot of 12,500 sq ft or more, a custom monthly rate agreed in writing. The rate that applies is shown in Part 2 of Schedule A. The plan is committed for a minimum term of one (1) year. The monthly rate covers all attendances required to meet the by-law standard during that month.");
+C("B1.3", "Per-service option: where the Landlord is not on the monthly plan, service is charged at $75.00 per attendance (or a custom rate agreed in writing for a lot of 12,500 sq ft or more), billed in the month it is performed. There is no minimum term.");
 C("B1.4", "The Manager is not responsible for by-law fines or orders arising from conditions the Manager was not engaged to address, or from the Landlord’s failure to select this service.");
 
 body.push(SUB("B2. Security package"));

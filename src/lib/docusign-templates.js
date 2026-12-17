@@ -761,11 +761,21 @@ const longDay = (iso) => {
 };
 
 // Fees for the contract's Schedule A, from the number of Leases, the selected add-ons and any first-year discount.
-export function pmContractFees({ leases = 1, addons = [], monthlyDiscount = 0, customFee = null } = {}) {
+// Lawn & snow monthly plan by lot size (Schedule B, B1.2): $50 under 4,500 sq ft, $75 under 12,500 sq ft,
+// a custom rate agreed in writing at 12,500 sq ft or more (null here: staff enter it).
+export function lawnSnowRateForLot(lot) {
+  const n = Number(lot);
+  if (!n) return null;
+  return n < 4500 ? 50 : n < 12500 ? 75 : null;
+}
+
+// addonPrices: { key: monthly price } agreed for this property (e.g. lawn & snow by lot size); else the list rate.
+export function pmContractFees({ leases = 1, addons = [], monthlyDiscount = 0, customFee = null, addonPrices = {} } = {}) {
   const n = Math.max(1, Math.round(Number(leases) || 1));
   const management = customFee != null && Number(customFee) > 0 ? Number(customFee) : 175 + 25 * (n - 1);
   const additionalLeases = Math.max(management - 175, 0);
-  const services = Object.fromEntries(Object.keys(PM_ADDON_RATES).filter((k) => addons.includes(k)).map((k) => [k, PM_ADDON_RATES[k]]));
+  const priceOf = (k) => (Number(addonPrices?.[k]) > 0 ? Number(addonPrices[k]) : PM_ADDON_RATES[k]);
+  const services = Object.fromEntries(Object.keys(PM_ADDON_RATES).filter((k) => addons.includes(k)).map((k) => [k, priceOf(k)]));
   const optional = Object.values(services).reduce((a, b) => a + b, 0);
   const discount = Math.max(0, Math.min(Number(monthlyDiscount) || 0, management));
   const subtotal = Math.round((management + optional - discount) * 100) / 100;
@@ -775,7 +785,7 @@ export function pmContractFees({ leases = 1, addons = [], monthlyDiscount = 0, c
 
 // The values printed into the contract, keyed by the hidden anchor in the Word file.
 export function pmContractValues(c = {}) {
-  const fees = pmContractFees({ leases: c.leases, addons: c.addons || [], monthlyDiscount: c.monthly_discount, customFee: c.custom_fee });
+  const fees = pmContractFees({ leases: c.leases, addons: c.addons || [], monthlyDiscount: c.monthly_discount, customFee: c.custom_fee, addonPrices: c.addon_prices || {} });
   const v = {
     pmfeff: longDay(c.effective_date),
     pmfms: c.engagement === "resign" ? longDay(c.managed_since) : "",
