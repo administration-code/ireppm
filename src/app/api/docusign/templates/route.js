@@ -200,6 +200,19 @@ export async function POST(request) {
       return NextResponse.json({ ok: true, documents: docs.templateDocuments || [] });
     }
 
+    // The per-document update: replaces the Word file of document 1 in place (the plain documents PUT
+    // leaves an existing document unchanged). Template fields stay; anchored ones re-find their anchors.
+    if (body.action === "pm-replace-doc") {
+      const { PM_CONTRACT_DOCX_BASE64, PM_CONTRACT_DOCX_NAME } = await import("@/lib/pm-contract-docx");
+      const out = await ds(`/templates/${id}/documents/1?is_envelope_definition=true`, {
+        method: "PUT",
+        body: { documents: [{ documentId: "1", name: PM_CONTRACT_DOCX_NAME, fileExtension: "docx", order: "1", isDocGenDocument: "true", documentBase64: PM_CONTRACT_DOCX_BASE64 }] },
+      });
+      const docs = await ds(`/templates/${id}/documents`);
+      const tpl = await ds(`/templates/${id}`);
+      return NextResponse.json({ ok: true, result: out, lastModified: tpl.lastModified, documents: docs.templateDocuments || [] });
+    }
+
     if (body.action === "pm-page") {
       const page = Math.max(1, Number(body.page) || 1);
       const dpi = Math.min(150, Math.max(40, Number(body.dpi) || 72));
