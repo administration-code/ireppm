@@ -163,6 +163,16 @@ async function onCompleted(sb, row) {
     }
   }
 
+  // PM contracts: keep Schedule A as signed (management, add-ons, discount, subtotal) for Agreement History.
+  if (row.kind === "pm_contract") {
+    try {
+      const sched = await readScheduleA(row.envelope_id);
+      if (sched) changes.terms = { ...(changes.terms || row.terms || {}), schedule_a: sched };
+    } catch (err) {
+      console.error("[docusign] reading Schedule A failed:", err?.message || err);
+    }
+  }
+
   if (Object.keys(changes).length) {
     const { error } = await sb.from("signature_requests").update(changes).eq("id", row.id);
     if (error) throw new Error(error.message);
@@ -343,4 +353,44 @@ async function completedAlert(row, result) {
     lines.push(r.sent ? "The landlord has been emailed that the tenancy is ending." : "The landlord could not be emailed (no email on file?). Let them know the tenancy is ending.");
   }
   await alertStaff(`Signed: ${row.title}`, lines, row.id);
+}
+
+// Schedule A of a PM contract as it was signed: the printed values on the envelope's tabs.
+const SCHEDULE_ADDONS = { pmfsnow: ["snow_lawn", "Snow/Lawn"], pmfsec: ["surveillance", "Surveillance"], pmfapp: ["appliance", "Appliance"], pmfplumb: ["plumbing", "Plumbing"], pmfclean: ["cleaning", "Cleaning"] };
+const dollars = (v) => {
+  const t = String(v ?? "").replace(/[−–]/g, "-").replace(/[^0-9.\-]/g, "");
+  return t && t !== "-" ? Math.abs(Number(t)) : null;
+};
+const isoFromLong = (v) => {
+  const d = v ? new Date(`${v} 12:00`) : null;
+  return d && !Number.isNaN(d.getTime()) ? d.toISOString().slice(0, 10) : null;
+};
+export async function readScheduleA(envelopeId) {
+  if (!envelopeId) return null;
+  const rec = await getRecipients(envelopeId, true);
+  const v = {};
+  const walk = (o) => {
+    if (Array.isArray(o)) return o.forEach(walk);
+    if (!o || typeof o !== "object") return;
+    if (typeof o.tabLabel === "string" && o.tabLabel.startsWith("Contract ")) v[o.tabLabel.slice(9)] = o.value ?? "";
+    Object.values(o).forEach(walk);
+  };
+  walk(rec);
+  if (v.pmftsub == null) return null;
+  const addons = Object.entries(SCHEDULE_ADDONS)
+    .filter(([m]) => dollars(v[m]))
+    .map(([m, [key, name]]) => ({ key, name, price: dollars(v[m]) }));
+  return {
+    leases: Number(v.pmleases) || null,
+    management: dollars(v.pmftmgmt),
+    optional: dollars(v.pmftopt),
+    addons,
+    discount: dollars(v.pmftdisc) || 0,
+    subtotal: dollars(v.pmftsub),
+    hst: dollars(v.pmfthst),
+    total: dollars(v.pmfttot),
+    start: isoFromLong(v.pmfstart),
+    managed_since: isoFromLong(v.pmfms),
+    read_at: new Date().toISOString(),
+  };
 }

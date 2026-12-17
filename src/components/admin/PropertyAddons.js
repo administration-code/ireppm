@@ -97,8 +97,9 @@ export default function PropertyAddons({ propertyId }) {
         ) : null}
       </div>
       <p className="small">
-        Monthly add-ons are added to the monthly fee. Adding or removing one changes the fee from the next statement. Lawn/snow
-        is passed on to the contractor. Lawn and snow plan by lot size: $50/month under 4,500 sq ft, $75/month under 12,500 sq ft, a custom rate above that.
+        Monthly add-ons are part of the monthly fee, not charged again on top of it. Adding or removing one changes the fee from the next
+        statement, unless a scheduled fee change or a renewal has set the fee (that amount already includes the add-ons: change it there). Lawn/snow
+        is still passed on to the contractor. Lawn and snow plan by lot size: $50/month under 4,500 sq ft, $75/month under 12,500 sq ft, a custom rate above that.
         Set the price on Snow/Lawn (blank = $50). Not on a plan: &ldquo;Snow/Lawn (per visit)&rdquo;, with a custom per-visit price for big lots.
         Chuck and the landlord both see it, plus HST.
       </p>

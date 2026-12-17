@@ -27,6 +27,16 @@ const yearEnd = (iso) => {
 };
 const num = (v) => (v === "" || v == null ? null : Number(v));
 
+async function readSchedule(requestId) {
+  const res = await fetch("/api/admin/agreements/schedule-a", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${await token()}` },
+    body: JSON.stringify({ request_id: requestId }),
+  });
+  const out = await res.json().catch(() => ({}));
+  return out.schedule_a || null;
+}
+
 export async function openAgreementContract(id) {
   const res = await fetch(`/api/agreements/file?id=${id}`, { headers: { Authorization: `Bearer ${await token()}` } });
   const out = await res.json().catch(() => ({}));
@@ -394,19 +404,19 @@ function RenewalForm({ property, current, contracts, rates, currentAddons, onCan
         propertyId={property.id}
         contracts={contracts}
         value={f}
-        onChange={(v, hit) => {
-          const t = hit?.terms || {};
-          const c = t.contract || {};
+        onChange={async (v, hit) => {
+          setF((s) => ({ ...s, ...v }));
+          if (!hit) return;
+          // Fees as signed: Schedule A's subtotal already includes the add-ons and the discount.
+          const sched = hit.terms?.schedule_a || (await readSchedule(hit.id));
+          const t = hit.terms || {};
+          const start = sched?.start || t.agreement_start || t.contract?.commencement_date || "";
           setF((s) => ({
             ...s,
-            ...v,
-            ...(hit
-              ? {
-                  term_start: t.agreement_start || c.commencement_date || s.term_start,
-                  term_end: t.agreement_renewal || s.term_end,
-                  discount: c.monthly_discount != null ? String(c.monthly_discount) : s.discount,
-                  option: c.custom_fee ? "custom" : Number(c.monthly_discount) > 0 ? "locked" : s.option,
-                }
+            term_start: start || s.term_start,
+            term_end: t.agreement_renewal && t.agreement_renewal > start ? t.agreement_renewal : start ? yearEnd(start) : s.term_end,
+            ...(sched
+              ? { monthly_fee: sched.subtotal ?? s.monthly_fee, discount: sched.discount ? String(sched.discount) : "", addons: sched.addons || s.addons }
               : {}),
           }));
         }}
@@ -439,7 +449,7 @@ function RenewalForm({ property, current, contracts, rates, currentAddons, onCan
         <div className="field">
           <label htmlFor={`${id}-fee`}>Monthly fee before HST</label>
           <input id={`${id}-fee`} type="number" min="0" step="0.01" value={f.monthly_fee} onChange={set("monthly_fee")} />
-          <span className="small">What statements charge each month (after any discount, with add-ons).</span>
+          <span className="small">Schedule A&apos;s monthly subtotal: what statements charge (add-ons included, discount taken off).</span>
         </div>
         <div className="field">
           <label htmlFor={`${id}-d`}>Monthly discount</label>
