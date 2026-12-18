@@ -34,12 +34,14 @@ export async function autoLeasingFees(sb) {
   const ids = list.map((t) => t.id);
 
   const propIds = [...new Set(list.map((t) => t.unit.property.id))];
-  const [{ data: billed }, { data: invoiced }, { data: pays }, { data: unlinked }] = await Promise.all([
+  const [{ data: billed }, { data: invoiced }, { data: pays }, { data: unlinked }, { data: handInvoices }] = await Promise.all([
     sb.from("statement_items").select("tenancy_id").eq("kind", "leasing_fee").in("tenancy_id", ids),
     sb.from("invoices").select("staff_note").ilike("staff_note", "%auto-leasing:%"),
     sb.from("payments").select("tenancy_id, kind, method, received_on, period, status").in("tenancy_id", ids).in("status", ["matched", "split"]),
     // Leasing fees added by hand without the tenancy linked (any month): matched by unit or tenant name below.
     sb.from("statement_items").select("id, property_id, description, period").eq("kind", "leasing_fee").is("tenancy_id", null).in("property_id", propIds),
+    // Leasing fees invoiced by hand (leasing-only units): matched by unit or tenant name below, any date.
+    sb.from("invoice_lines").select("description, invoice:invoices!inner(property_id, status, title, staff_note)").eq("category", "leasing_fee").in("invoice.property_id", propIds),
   ]);
   const done = new Set([
     ...(billed || []).map((b) => b.tenancy_id),
@@ -66,6 +68,13 @@ export async function autoLeasingFees(sb) {
       await sb.from("statement_items").update({ tenancy_id: t.id }).eq("id", existing.id).is("tenancy_id", null);
       continue;
     }
+    const invoicedByHand = (handInvoices || []).some((l) => {
+      const inv = l.invoice || {};
+      if (inv.property_id !== t.unit.property.id || inv.status === "void" || /auto-leasing:/.test(inv.staff_note || "")) return false;
+      const d = ` ${words(`${l.description} ${inv.title || ""}`).join(" ")} `;
+      return (unitWords && d.includes(` ${unitWords} `)) || names.some((n) => d.includes(` ${n} `));
+    });
+    if (invoicedByHand) continue;
     const mine = (pays || []).filter((p) => p.tenancy_id === t.id && p.method !== "last_month_applied");
     const first = mine.filter((p) => p.kind === "rent" && (!p.period || p.period >= monthStart(t.start_date))).sort((a, b) => a.received_on.localeCompare(b.received_on))[0];
     const lmrNeeded = Number(t.last_month_deposit || 0) > 0;
