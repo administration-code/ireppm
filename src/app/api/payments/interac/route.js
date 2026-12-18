@@ -128,7 +128,8 @@ export async function POST(request) {
   // The address the e-Transfer was sent to. Interac's deposit notices don't say, but since Nov 25 2026
   // every notice for payment@ireppm.ca goes to the payment@ mailbox, so anything the old mailbox
   // passes on was sent to the old address.
-  const sentTo = clip(body.sent_to, 200) || (feed.role === "legacy" ? OLD_ADDRESS : null);
+  // The reader in the payment@ mailbox only sees e-Transfers sent there.
+  const sentTo = clip(body.sent_to, 200) || (feed.role === "legacy" ? OLD_ADDRESS : feed.mailbox || null);
   const oldAddress = isOldAddress(sentTo);
 
   // Sent to the old address and not deposited automatically: staff must accept it in online banking.
@@ -183,7 +184,7 @@ export async function POST(request) {
     .order("received_on")
     .limit(1);
   if (manual?.length) {
-    const { error: linkErr } = await sb.from("payments").update({ reference }).eq("id", manual[0].id);
+    const { error: linkErr } = await sb.from("payments").update({ reference, ...(sentTo ? { sent_to: sentTo } : {}) }).eq("id", manual[0].id);
     if (!linkErr || linkErr.code === "23505") return NextResponse.json({ ok: true, duplicate: true, recorded: true, linked: manual[0].id });
     console.error("[interac] linking to hand-entered payment failed:", linkErr.message);
   }

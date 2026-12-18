@@ -62,6 +62,18 @@ ${lines.map((l) => `<p style="margin:0 0 12px;white-space:pre-line">${escapeHtml
   }
   const reason = `${pending ? "Pending" : "Deposited"} ${money(amount)} on ${String(receivedOn || "").slice(0, 10)} to ${OLD_ADDRESS}${reference ? ` (ref ${reference})` : ""}`;
   await sb.from("etransfer_address_reminders").insert({ tenancy_id: tenancyId, sent_to: to.join(", "), reason });
+  // Onto the daily old-address notice list (0130), until they reply, pay to payment@ or staff stop it.
+  const { error: listErr } = await sb.from("etransfer_notice_list").upsert({
+    tenancy_id: tenancyId,
+    first_name: (t.tenancy_tenants || []).find((p) => p.is_primary)?.full_name?.split(" ")[0] || first,
+    email: to[0],
+    active: true,
+    started_on: new Date().toLocaleDateString("en-CA", { timeZone: "America/Toronto" }),
+    stopped_at: null,
+    stop_reason: null,
+    note: place,
+  });
+  if (listErr && !/etransfer_notice_list/.test(listErr.message || "")) console.error("[etransfer-urgent] notice list:", listErr.message);
 
   // Communications timeline (linked to its Gmail copy when the mail feed sees it).
   const row = {

@@ -6,6 +6,7 @@ import { getBrowserClient } from "@/lib/supabase";
 import { money } from "@/lib/format";
 import { TENANCY_FIELDS, TENANT_FIELDS, UNIT_FIELDS, UNIT_STATUS, bedsBaths, currentTenancy, isMaintenanceOnly, openApplicantsByUnit, prettyDate, sortTenants, unitPill } from "@/lib/admin-properties";
 import Applicants from "./applicants/Applicants";
+import OldAddressNotices from "./OldAddressNotices";
 import CurrentTenancy from "./CurrentTenancy";
 import RentLedger from "./RentLedger";
 import RentMonths from "./RentMonths";
@@ -123,6 +124,7 @@ export default function UnitTenancy({ id }) {
 
       {error ? <div className="warnbox">{error}</div> : null}
 
+      {current?.id ? <OldAddressNotices tenancyId={current.id} /> : null}
       <UnitTurnover unitId={unit.id} />
 
       <Applicants

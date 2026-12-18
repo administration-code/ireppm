@@ -1,4 +1,5 @@
 "use client";
+import OldAddressNotices from "./OldAddressNotices";
 
 import { useEffect, useState } from "react";
 import { getBrowserClient } from "@/lib/supabase";
@@ -118,6 +119,7 @@ export default function EtransferReader() {
           reconcile.
         </p>
       </section>
+      <OldAddressNotices />
     </div>
   );
 }
