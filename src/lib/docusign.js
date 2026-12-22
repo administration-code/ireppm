@@ -306,6 +306,58 @@ export async function lockRoleTabs(id, roleRe) {
   return locked;
 }
 
+// DocuSign hides a later signer's field values from earlier signers, so values IRep fills on the landlord
+// (routing order 2) showed blank to the tenants (routing order 1). Move every locked, filled text field and
+// ticked box (except a signer's own consent boxes) onto sender-owned prefill fields at the same spot: every
+// recipient sees those from the start, and nobody can change them. Draft envelopes only. If DocuSign
+// refuses the prefill fields, the originals stay where they were.
+const PREFILL_STYLE = ["documentId", "pageNumber", "xPosition", "yPosition", "width", "height", "font", "fontSize", "fontColor", "bold", "italic", "underline", "tabLabel"];
+export async function moveFilledTabsToPrefill(id, { roles = /./, keepBoxes = /^consent/i } = {}) {
+  const data = await getRecipients(id, true);
+  const byDoc = {};
+  const remove = {};
+  for (const r of data?.signers || []) {
+    if (!roles.test(String(r.roleName || ""))) continue;
+    const pick = (t) => Object.fromEntries(PREFILL_STYLE.filter((k) => t[k] !== undefined && t[k] !== null && t[k] !== "").map((k) => [k, String(t[k])]));
+    for (const t of r.tabs?.textTabs || []) {
+      if (!t?.tabId || String(t.locked) !== "true" || !String(t.value ?? "").trim() || t.xPosition === undefined) continue;
+      ((byDoc[t.documentId] ||= { textTabs: [], checkboxTabs: [] }).textTabs).push({ ...pick(t), value: String(t.value) });
+      ((remove[r.recipientId] ||= { textTabs: [], checkboxTabs: [] }).textTabs).push({ tabId: t.tabId });
+    }
+    for (const t of r.tabs?.checkboxTabs || []) {
+      if (!t?.tabId || String(t.selected) !== "true" || String(t.locked) !== "true" || keepBoxes.test(String(t.tabLabel || "")) || t.xPosition === undefined) continue;
+      ((byDoc[t.documentId] ||= { textTabs: [], checkboxTabs: [] }).checkboxTabs).push({ ...pick(t), selected: "true" });
+      ((remove[r.recipientId] ||= { textTabs: [], checkboxTabs: [] }).checkboxTabs).push({ tabId: t.tabId });
+    }
+  }
+  let moved = 0;
+  for (const [doc, tabs] of Object.entries(byDoc)) {
+    const prefillTabs = Object.fromEntries(Object.entries(tabs).filter(([, v]) => v.length));
+    const out = await ds(`/envelopes/${id}/documents/${doc}/tabs`, { method: "POST", body: { prefillTabs } });
+    const bad = Object.values(out?.prefillTabs || {}).flat().filter((t) => t?.errorDetails);
+    if (bad.length) throw new Error(`Prefill fields refused: ${bad[0].errorDetails.message}`);
+    moved += Object.values(prefillTabs).flat().length;
+  }
+  for (const [rid, body] of Object.entries(remove)) {
+    const del = Object.fromEntries(Object.entries(body).filter(([, v]) => v.length));
+    if (Object.keys(del).length) await ds(`/envelopes/${id}/recipients/${rid}/tabs`, { method: "DELETE", body: del });
+  }
+  return moved;
+}
+
+// The sender-owned prefill text fields on a draft, per document: [{ documentId, tabId, tabLabel, value, pageNumber }].
+export async function getPrefillTextTabs(id) {
+  const docs = await ds(`/envelopes/${id}/documents`);
+  const out = [];
+  for (const d of docs?.envelopeDocuments || []) {
+    if (!/^\d+$/.test(String(d.documentId))) continue;
+    const t = await ds(`/envelopes/${id}/documents/${d.documentId}/tabs`).catch(() => null);
+    for (const x of t?.prefillTabs?.textTabs || []) out.push({ ...x, documentId: d.documentId });
+  }
+  return out;
+}
+export const setPrefillTextTabs = (id, documentId, textTabs) => ds(`/envelopes/${id}/documents/${documentId}/tabs`, { method: "PUT", body: { prefillTabs: { textTabs } } });
+
 // One page of an envelope's document as a PNG (for checking where fields sit).
 export const pageImage = (id, page, doc = "1", dpi = 72) =>
   ds(`/envelopes/${id}/documents/${doc}/pages/${page}/page_image?dpi=${dpi}&max_width=${Math.round(8.5 * dpi)}`, { binary: true, accept: "image/png" });

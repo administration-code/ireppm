@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
-import { addTabsByRole, consoleViewUrl, ds, releaseLock, resolveTemplateId, getRecipients, pageImage, removeEmptyRecipients, resendEnvelope, sendDraftEnvelope, senderViewUrl, voidEnvelope } from "@/lib/docusign";
+import { addTabsByRole, consoleViewUrl, ds, getPrefillTextTabs, setPrefillTextTabs, releaseLock, resolveTemplateId, getRecipients, pageImage, removeEmptyRecipients, resendEnvelope, sendDraftEnvelope, senderViewUrl, voidEnvelope } from "@/lib/docusign";
 import { KIND_TEMPLATES, PM_TAB_LABELS, leaseMoveValues, looksCorporate, pmContractTabs } from "@/lib/docusign-templates";
 import { SIGNED_BUCKET, staffUser, syncRequest } from "@/lib/signatures-server";
 import { fillLeaseSchedule, fitLeaseSchedule, pmLeaseRows } from "@/lib/pm-lease-schedule";
@@ -163,6 +163,21 @@ export async function POST(request, { params }) {
             updated += Object.values(put).flat().length;
           }
         }
+        // Leases drafted since Dec 22 keep these values on sender-owned prefill fields.
+        const prefill = await getPrefillTextTabs(row.envelope_id).catch(() => []);
+        const oldEmailP = str(landlordBefore?.email).toLowerCase();
+        const pByDoc = {};
+        for (const t of prefill) {
+          let value = null;
+          if (Object.hasOwn(values, t.tabLabel)) value = values[t.tabLabel];
+          else if (t.tabLabel === "Consent Landlord Email" && oldEmailP && String(t.value || "").toLowerCase().includes(oldEmailP))
+            value = String(t.value).replace(new RegExp(oldEmailP.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "ig"), signerEmail);
+          if (value !== null) (pByDoc[t.documentId] ||= []).push({ tabId: t.tabId, value });
+        }
+        for (const [doc, list] of Object.entries(pByDoc)) {
+          await setPrefillTextTabs(row.envelope_id, doc, list);
+          updated += list.length;
+        }
         const landlord = (env.signers || []).find((r) => r.roleName === "Landlord");
         if (landlord) {
           await ds(`/envelopes/${row.envelope_id}/recipients`, {
@@ -233,6 +248,11 @@ export async function POST(request, { params }) {
             fields.push({ recipientId: s.recipientId, role: s.roleName, tabId: t.tabId, label: t.tabLabel, value: t.value || "", locked: t.locked, page: Number(t.pageNumber || 0) });
           }
         }
+        // Values IRep filled in on a lease sit on sender-owned prefill fields (every signer sees them).
+        for (const t of await getPrefillTextTabs(row.envelope_id).catch(() => [])) {
+          if (!t.tabLabel) continue;
+          fields.push({ recipientId: `prefill:${t.documentId}`, role: "Filled by IRep", tabId: t.tabId, label: t.tabLabel, value: t.value || "", locked: "true", page: Number(t.pageNumber || 0) });
+        }
         fields.sort((a, b) => a.page - b.page || a.label.localeCompare(b.label));
         return NextResponse.json({ ok: true, fields });
       }
@@ -244,7 +264,10 @@ export async function POST(request, { params }) {
           if (!c?.recipientId || !c?.tabId) continue;
           (byRecipient[c.recipientId] ||= []).push({ tabId: String(c.tabId), value: String(c.value ?? "").slice(0, 4000), ...(c.locked !== undefined ? { locked: c.locked } : {}) });
         }
-        for (const [rid, textTabs] of Object.entries(byRecipient)) await ds(`/envelopes/${row.envelope_id}/recipients/${rid}/tabs`, { method: "PUT", body: { textTabs } });
+        for (const [rid, textTabs] of Object.entries(byRecipient)) {
+          if (rid.startsWith("prefill:")) await setPrefillTextTabs(row.envelope_id, rid.slice(8), textTabs.map(({ locked, ...t }) => t));
+          else await ds(`/envelopes/${row.envelope_id}/recipients/${rid}/tabs`, { method: "PUT", body: { textTabs } });
+        }
         // Keep our record's dates in step (N4/N5 termination date, N1 increase date), entered as DD/MM/YYYY.
         const iso = (v) => {
           const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(String(v || "").trim());
