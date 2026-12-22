@@ -246,7 +246,7 @@ export async function POST(request, { params }) {
         const origin = new URL(request.url).origin;
         const view = await ds(`/envelopes/${row.envelope_id}/views/recipient_preview`, {
           method: "POST",
-          body: { recipientId: who.recipientId, returnUrl: `${origin}/admin/signatures/${id}`, pingFrequency: "600" },
+          body: { recipientId: who.recipientId, returnUrl: `${origin}/admin/signatures/${id}` },
         });
         return NextResponse.json({ ok: true, url: view?.url, role: who.roleName });
       }
