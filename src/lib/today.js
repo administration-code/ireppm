@@ -361,12 +361,14 @@ export async function buildToday(sb) {
   // (an application on it can't be sent to the landlord).
   {
     const [{ data: vac }, { data: live }] = await Promise.all([
-      sb.from("units").select("label, status, listing:listings(status), property:properties(address, archived, is_practice)").in("status", ["vacant", "turnover"]),
+      // Vacant units, and units being made ready once the turnover is marked Ready (not while still being prepared).
+      sb.from("units").select("label, status, listing:listings(status), property:properties(address, archived, is_practice), turnovers(status, created_at)").in("status", ["vacant", "turnover"]),
       sb.from("listings").select("id, address, unit, units(id)").eq("status", "available"),
     ]);
     const lines = [
       ...(vac || [])
         .filter((u) => !u.property?.archived && !u.property?.is_practice && u.listing?.status !== "available")
+        .filter((u) => u.status === "vacant" || [...(u.turnovers || [])].sort((a, b) => b.created_at.localeCompare(a.created_at))[0]?.status === "ready")
         .map((u) => `${u.property?.address}, ${u.label} is ${u.status} but ${u.listing ? `its listing is ${u.listing.status}` : "has no listing"}, so renters can't apply online.`),
       ...(live || []).filter((l) => !l.units?.length).map((l) => `${l.address}${l.unit ? `, ${l.unit}` : ""} is listed but not linked to a unit, so its applications can't go to the landlord.`),
     ];
