@@ -23,7 +23,8 @@ const day = (iso) => new Date(String(iso).length === 10 ? `${iso}T12:00:00` : is
 
 // Staff: ID and sensitive documents received by text, WhatsApp or email, saved to an applicant's or
 // tenant's file. Only "ID verified by <staff> on <date>" is kept about the ID itself, never its number.
-export default function SensitiveDocs({ applicationId, tenancyId }) {
+// tenants: the tenancy's tenants ({ id, full_name }); when given, each file is saved against one of them.
+export default function SensitiveDocs({ applicationId, tenancyId, tenants = null, title = "ID and Sensitive Documents" }) {
   const target = applicationId ? { application_id: applicationId } : { tenancy_id: tenancyId };
   const query = applicationId ? `?application=${applicationId}` : `?tenancy=${tenancyId}`;
   const [state, setState] = useState(null);
@@ -34,6 +35,9 @@ export default function SensitiveDocs({ applicationId, tenancyId }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [reminder, setReminder] = useState(null);
+  const people = Array.isArray(tenants) ? tenants.filter((t) => t.full_name) : [];
+  const [who, setWho] = useState("");
+  const pickWho = Boolean(tenancyId && people.length);
 
   async function load() {
     try {
@@ -49,6 +53,7 @@ export default function SensitiveDocs({ applicationId, tenancyId }) {
 
   async function upload() {
     if (!file) return;
+    if (pickWho && !who) return setMsg("Choose which tenant this belongs to.");
     setBusy(true);
     setMsg("");
     try {
@@ -56,7 +61,15 @@ export default function SensitiveDocs({ applicationId, tenancyId }) {
       const prep = await api("POST", { action: "prepare", ...meta });
       const put = await fetch(prep.upload_url, { method: "PUT", headers: { "Content-Type": file.type, "x-upsert": "false" }, body: file });
       if (!put.ok) throw new Error("The file didn't upload. Try again.");
-      const saved = await api("POST", { action: "save", ...meta, path: prep.path, kind, label: label || KINDS[kind], received_via: via });
+      const saved = await api("POST", {
+        action: "save",
+        ...meta,
+        path: prep.path,
+        kind,
+        label: label || KINDS[kind],
+        received_via: via,
+        ...(pickWho ? { tenancy_tenant_id: who } : {}),
+      });
       setReminder({ id: saved.id, via });
       setFile(null);
       setLabel("");
@@ -93,7 +106,7 @@ export default function SensitiveDocs({ applicationId, tenancyId }) {
   return (
     <section className="stack" style={{ gap: 10 }}>
       <h3 className="eyebrow" style={{ margin: 0 }}>
-        ID and Sensitive Documents
+        {title}
       </h3>
       {reminder ? (
         <div className="notice" role="alert" style={{ border: "2px solid var(--red)", padding: 12, borderRadius: "var(--radius)" }}>
@@ -120,12 +133,23 @@ export default function SensitiveDocs({ applicationId, tenancyId }) {
         ) : null}{" "}
         Never write down ID or licence numbers.
       </p>
+      {pickWho && state && !state.error ? (
+        <p className="small" style={{ margin: 0 }}>
+          Photo ID on file:{" "}
+          {people
+            .map((p) => `${p.full_name} ${(state.docs || []).some((d) => d.tenancy_tenant_id === p.id && d.kind === "photo_id") ? "✓" : "(none)"}`)
+            .join(" · ")}
+        </p>
+      ) : null}
       {(state?.docs || []).length ? (
         <ul className="doc-list">
           {state.docs.map((d) => (
             <li key={d.id}>
               <span className="doc-name">
-                <b>{d.label}</b>
+                <b>
+                  {d.person_name ? `${d.person_name}: ` : ""}
+                  {d.label}
+                </b>
                 <span className="small">
                   {KINDS[d.kind]} · by {VIA[d.received_via]?.toLowerCase()} · saved {day(d.uploaded_at)} by {d.uploaded_by_name}
                   {d.original_deleted_at ? " · original deleted" : ""}
@@ -156,6 +180,16 @@ export default function SensitiveDocs({ applicationId, tenancyId }) {
         </ul>
       ) : null}
       <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+        {pickWho ? (
+          <select aria-label="Tenant" value={who} onChange={(e) => setWho(e.target.value)}>
+            <option value="">Whose document?</option>
+            {people.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.full_name}
+              </option>
+            ))}
+          </select>
+        ) : null}
         <select aria-label="Kind" value={kind} onChange={(e) => setKind(e.target.value)}>
           {Object.entries(KINDS).map(([k, v]) => (
             <option key={k} value={k}>

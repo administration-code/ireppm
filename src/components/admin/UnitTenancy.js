@@ -30,6 +30,8 @@ function PastLedger({ tenancy }) {
 import StartTenancyForm from "./StartTenancyForm";
 import NoticesPanel from "./NoticesPanel";
 import UnitTurnover from "./UnitTurnover";
+import SensitiveDocs from "./SensitiveDocs";
+import TenancyDocuments from "./TenancyDocuments";
 import InspectionsList from "./InspectionsList";
 
 async function loadUnit(id) {
@@ -217,6 +219,18 @@ export default function UnitTenancy({ id }) {
           </div>
         </div>
       )}
+
+      {current ? (
+        <section className="boxed">
+          <SensitiveDocs
+            key={current.id}
+            tenancyId={current.id}
+            tenants={sortTenants(current.tenancy_tenants || [])}
+            title="ID and Sensitive Documents (Current Tenants)"
+          />
+        </section>
+      ) : null}
+      <TenancyDocuments unitId={unit.id} tenancies={tenancies} />
 
       <InspectionsList
         unitId={unit.id}

@@ -37,7 +37,12 @@ export async function GET(request) {
   const id = q.get("tenancy") || q.get("application");
   if (!UUID.test(String(id || ""))) return NextResponse.json({ error: "Missing id." }, { status: 400 });
   const [{ data: docs }, { data: rec }, { data: views }] = await Promise.all([
-    sb.from("sensitive_documents").select("id, kind, label, received_via, file_name, uploaded_by_name, uploaded_at, original_deleted_at").eq(col, id).order("uploaded_at"),
+    (async () => {
+      const base = "id, kind, label, received_via, file_name, uploaded_by_name, uploaded_at, original_deleted_at";
+      // Which tenant each file belongs to (0132); without it before the migration.
+      const r = await sb.from("sensitive_documents").select(`${base}, tenancy_tenant_id, person_name`).eq(col, id).order("uploaded_at");
+      return r.error ? sb.from("sensitive_documents").select(base).eq(col, id).order("uploaded_at") : r;
+    })(),
     sb.from(col === "tenancy_id" ? "tenancies" : "applications").select("id_verified_by_name, id_verified_on").eq("id", id).maybeSingle(),
     sb.from("sensitive_doc_views").select("viewed_at, viewer_role, viewer_name, doc_type").eq(col, id).order("viewed_at", { ascending: false }).limit(20),
   ]);
@@ -65,9 +70,14 @@ export async function POST(request) {
     }
     if (!String(b.path || "").startsWith(folder)) return NextResponse.json({ error: "Bad path." }, { status: 400 });
     const label = noNumbers(b.label) || "Sensitive document";
-    const { data, error } = await sb
-      .from("sensitive_documents")
-      .insert({
+    // A tenancy file can name the tenant it belongs to (must be on that tenancy).
+    let person = {};
+    if (target.tenancy_id && UUID.test(String(b.tenancy_tenant_id || ""))) {
+      const { data: tt } = await sb.from("tenancy_tenants").select("id, full_name").eq("id", b.tenancy_tenant_id).eq("tenancy_id", target.tenancy_id).maybeSingle();
+      if (!tt) return NextResponse.json({ error: "That tenant isn't on this tenancy." }, { status: 400 });
+      person = { tenancy_tenant_id: tt.id, person_name: noNumbers(tt.full_name).slice(0, 120) || null };
+    }
+    const row = {
         ...target,
         kind: KINDS.includes(b.kind) ? b.kind : "other",
         label,
@@ -78,9 +88,9 @@ export async function POST(request) {
         size_bytes: Number(b.size) || null,
         uploaded_by: staff.id,
         uploaded_by_name: await staffName(sb, staff.id),
-      })
-      .select("id")
-      .single();
+    };
+    let { data, error } = await sb.from("sensitive_documents").insert({ ...row, ...person }).select("id").single();
+    if (error && Object.keys(person).length && /tenancy_tenant_id|person_name/.test(error.message || "")) ({ data, error } = await sb.from("sensitive_documents").insert(row).select("id").single());
     if (error) return NextResponse.json({ error: error.message }, { status: 400 });
     return NextResponse.json({ ok: true, id: data.id, reminder: "Now delete the original from the email/chat." });
   }
