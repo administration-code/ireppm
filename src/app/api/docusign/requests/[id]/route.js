@@ -237,6 +237,19 @@ export async function POST(request, { params }) {
         }
         return NextResponse.json({ ok: true, changed });
       }
+      case "recipient-preview": {
+        // What one signer will see, on a draft, before anything is sent (DocuSign's recipient preview).
+        if (row.status !== "draft" || !row.envelope_id) return NextResponse.json({ error: "Only drafts can be previewed this way." }, { status: 400 });
+        const env = await getRecipients(row.envelope_id);
+        const who = (env.signers || []).find((r) => r.roleName === (body.role || "Tenant 1")) || (env.signers || [])[0];
+        if (!who) return NextResponse.json({ error: "No signers on this draft." }, { status: 400 });
+        const origin = new URL(request.url).origin;
+        const view = await ds(`/envelopes/${row.envelope_id}/views/recipient_preview`, {
+          method: "POST",
+          body: { recipientId: who.recipientId, returnUrl: `${origin}/admin/signatures/${id}`, pingFrequency: "600" },
+        });
+        return NextResponse.json({ ok: true, url: view?.url, role: who.roleName });
+      }
       case "fields-get": {
         // A draft's text fields (labelled ones), to edit before it's sent.
         if (row.status !== "draft" || !row.envelope_id) return NextResponse.json({ error: "Only drafts can be edited." }, { status: 400 });
