@@ -236,6 +236,7 @@ export default function SignatureDetail({ id }) {
               <button type="button" className="btn ghost sm" onClick={previewPdf}>
                 Preview PDF
               </button>
+              <PreviewAsSigner recipients={row.recipients} onOpen={(role) => openUrl("recipient-preview", { role })} />
               <button type="button" className="btn primary sm" disabled={Boolean(busy)} onClick={() => act("send", {}, "Sent for signature through the DocuSign API.")}>
                 {busy === "send" ? "Sending…" : "Send for Signature"}
               </button>
@@ -437,5 +438,28 @@ export default function SignatureDetail({ id }) {
         )}
       </section>
     </div>
+  );
+}
+
+// Opens DocuSign's preview of a draft as one signer sees it (e.g. Tenant 1), before anything is sent.
+function PreviewAsSigner({ recipients, onOpen }) {
+  const roles = [...new Set((Array.isArray(recipients) ? recipients : []).map((r) => r.role).filter((r) => r && !/^administration$/i.test(r)))];
+  const [role, setRole] = useState(() => roles.find((r) => /^tenant 1$/i.test(r)) || roles[0] || "");
+  if (!roles.length) return null;
+  return (
+    <span className="row" style={{ gap: 6, alignItems: "center" }}>
+      {roles.length > 1 ? (
+        <select aria-label="Signer to preview as" value={role} onChange={(e) => setRole(e.target.value)}>
+          {roles.map((r) => (
+            <option key={r} value={r}>
+              {r}
+            </option>
+          ))}
+        </select>
+      ) : null}
+      <button type="button" className="btn ghost sm" onClick={() => onOpen(role)}>
+        Preview as {role}
+      </button>
+    </span>
   );
 }
