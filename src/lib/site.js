@@ -10,6 +10,9 @@ export const SITE = {
   address: "6-2557 Dougall Ave, Suite 223, Windsor, ON N8X 1T5",
   facebook: "https://www.facebook.com/IRepPM",
   hours: "Monday to Friday, 9 a.m. to 5 p.m. (closed statutory holidays)",
+  // Office away notice: a banner on the website and the tenant, landlord and agent portals from showFrom
+  // through until (Toronto dates, inclusive). Set to null to hide it.
+  away: { from: "2026-12-24", until: "2027-01-04", showFrom: "2026-12-21" },
   // Receives rent e-Transfers only (auto-deposit). Not monitored.
   paymentEmail: "payment@ireppm.ca",
   // IRep's HST registration number (e.g. "123456789 RT0001"), printed on invoices. null hides it.

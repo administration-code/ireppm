@@ -6,6 +6,7 @@ import Footer from "@/components/Footer";
 import { supabaseConfigured } from "@/lib/supabase";
 import { SITE } from "@/lib/site";
 import { ServiceWorker } from "@/components/AppInstall";
+import AwayNotice from "@/components/AwayNotice";
 
 const display = Cormorant_Garamond({
   subsets: ["latin"],
@@ -54,6 +55,7 @@ export default function RootLayout({ children }) {
               </div>
             </div>
           ) : null}
+          <AwayNotice />
           <Header />
           <main>{children}</main>
           <Footer />

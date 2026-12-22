@@ -1376,3 +1376,10 @@ fieldset.boxed:disabled input, fieldset.boxed:disabled select, fieldset.boxed:di
 .cmp-timeline li.cmp-tl-note { color: var(--muted); }
 .cmp-timeline li .link-btn { justify-self: start; }
 .nowrap { white-space: nowrap; }
+
+/* Office away notice (SITE.away) */
+.away-notice { background: var(--surface-2); border-bottom: 3px solid var(--red); color: var(--fg); font-size: 0.95rem; }
+.away-notice .wrap { padding-top: 10px; padding-bottom: 10px; }
+.away-notice p { margin: 0 0 4px; }
+.away-notice .away-911 { color: var(--red); margin: 0; }
+.away-notice a { color: inherit; text-decoration: underline; }
