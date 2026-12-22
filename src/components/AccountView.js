@@ -6,6 +6,7 @@ import { PROFILE_EVENT, useAuth } from "./AuthProvider";
 import { ContactGuideCard } from "@/components/contact/ContactGuide";
 import MyHome from "./MyHome";
 import { getBrowserClient } from "@/lib/supabase";
+import ApplicationPeopleEditor from "@/components/ApplicationPeopleEditor";
 import { ACCEPT, CONSENT_TEXT, DOC_BUCKET, DOC_TYPES, INCOME_TYPES, MAX_FILE_MB, consentCurrent } from "@/lib/documents";
 import { listingTitle, money } from "@/lib/format";
 import AddressInput from "@/components/AddressInput";
@@ -67,9 +68,15 @@ export default function AccountView() {
         .order("created_at", { ascending: false }),
       sb
         .from("applications")
-        .select("id, listing_id, status, created_at, documents, consent_text, listings(id, address, unit, slug, status)")
+        .select("id, listing_id, status, created_at, documents, consent_text, co_applicants, guarantor, people_documents, listings(id, address, unit, slug, status)")
         .eq("user_id", user.id)
-        .order("created_at", { ascending: false }),
+        .order("created_at", { ascending: false })
+        .then((r) =>
+          // Before migration 0131 there are no co-applicant columns.
+          r.error
+            ? sb.from("applications").select("id, listing_id, status, created_at, documents, consent_text, listings(id, address, unit, slug, status)").eq("user_id", user.id).order("created_at", { ascending: false })
+            : r
+        ),
       applyId
         ? sb.from("listings").select("id, address, unit, slug, rent").eq("id", applyId).maybeSingle()
         : Promise.resolve({ data: null }),
@@ -546,6 +553,7 @@ export default function AccountView() {
                       ) : null}
                     </div>
                     <MyApplicationExtras app={a} messages={messages[a.id] || []} onReload={load} />
+                    {"co_applicants" in a ? <ApplicationPeopleEditor app={a} userId={user.id} onReload={load} /> : null}
                   </div>
                 ))}
               </div>

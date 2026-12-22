@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import AppFileButton from "@/components/AppFileButton";
 import AppThread from "@/components/AppThread";
+import ApplicationPeopleView from "@/components/ApplicationPeopleView";
 import ReferenceList from "@/components/ReferenceList";
 import { getBrowserClient } from "@/lib/supabase";
 import { REVIEW_STATUS, SCREENING_ACCEPT, SCREENING_BUCKET, appApi } from "@/lib/application-client";
@@ -309,6 +310,7 @@ export default function ApplicationReview({ app, onChange, onAccept }) {
     <div className="review stack" style={{ gap: 20 }}>
       <ReferencesBlock app={app} onChange={onChange} />
       <CreditBlock app={app} onChange={onChange} />
+      <ApplicationPeopleView app={app} role="staff" onChange={onChange} />
 
       <div className="stack" style={{ gap: 10 }}>
         <h4 className="eyebrow">Landlord Approval</h4>

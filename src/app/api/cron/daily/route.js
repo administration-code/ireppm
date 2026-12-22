@@ -192,6 +192,7 @@ export async function GET(request) {
   result.reconciliation = await sendReconciliationAlert(sb, today);
   result.documentCleanup = await deleteExpiredDocuments(sb);
   result.sensitiveCleanup = await deleteExpiredSensitive(sb);
+  result.peopleFilesCleanup = await deleteExpiredPeopleFiles(sb);
   result.applicantCleanup = await deleteWithdrawnApplicantDocs(sb);
   result.screeningCleanup = await deleteExpiredScreeningReports(sb);
   result.creditReminders = await remindOverdueCreditChecks(sb);
@@ -472,6 +473,35 @@ async function deleteWithdrawnApplicantDocs(sb) {
     summary.files += paths.length;
   }
   if (summary.files) await sb.from("document_deletions").insert({ files_deleted: summary.files, reason: "Withdrawn applicants (added by staff), 30 days after withdrawal" });
+  return summary;
+}
+
+// Co-applicant and guarantor files (0131): deleted 30 days after a decline or withdrawal. Counts only.
+async function deleteExpiredPeopleFiles(sb) {
+  const summary = { files: 0, skipped: 0 };
+  const { data, error } = await sb.rpc("application_people_files_due", { p_days: 30 });
+  if (error) return { ...summary, error: /application_people_files_due/.test(error.message || "") ? "not set up (0131)" : "lookup failed" };
+  const byApp = new Map();
+  for (const r of data || []) {
+    if (!byApp.has(r.application_id)) byApp.set(r.application_id, []);
+    byApp.get(r.application_id).push(r);
+  }
+  for (const [appId, rows] of byApp) {
+    let ok = true;
+    for (const bucket of ["applicant-docs", "screening-reports"]) {
+      const paths = rows.filter((r) => r.bucket === bucket).map((r) => r.file_path).filter(Boolean);
+      if (!paths.length) continue;
+      const { error: rmErr } = await sb.storage.from(bucket).remove(paths);
+      if (rmErr) ok = false;
+    }
+    if (!ok) {
+      summary.skipped += rows.length;
+      continue;
+    }
+    await sb.from("applications").update({ people_documents: [], credit_reports: [] }).eq("id", appId);
+    summary.files += rows.length;
+  }
+  if (summary.files) await sb.from("document_deletions").insert({ files_deleted: summary.files, reason: "Co-applicant and guarantor files, 30 days after a decline or withdrawal" });
   return summary;
 }
 

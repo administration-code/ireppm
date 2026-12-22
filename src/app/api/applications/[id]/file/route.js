@@ -25,7 +25,8 @@ export async function GET(request, { params }) {
   const viewerId = who?.user?.id || null;
 
   const admin = getSupabaseAdmin();
-  const { data: app } = await admin.from("applications").select("documents, credit_report_path").eq("id", id).maybeSingle();
+  let { data: app, error: appErr } = await admin.from("applications").select("documents, credit_report_path, people_documents, credit_reports").eq("id", id).maybeSingle();
+  if (appErr) ({ data: app } = await admin.from("applications").select("documents, credit_report_path").eq("id", id).maybeSingle());
   if (!app) return NextResponse.json({ error: "Not found." }, { status: 404 });
 
   const sensitiveId = doc.startsWith("sensitive:") ? doc.slice(10) : null;
@@ -40,6 +41,22 @@ export async function GET(request, { params }) {
     const { data } = await admin.storage.from(SENSITIVE_BUCKET).createSignedUrl(d.file_path, 60);
     if (!data?.signedUrl) return NextResponse.json({ error: "That file is no longer available." }, { status: 404 });
     await logView(admin, { applicationId: id, sensitiveId: d.id, docType: d.kind, viewerId, viewerRole: role, request });
+    return NextResponse.json({ url: data.signedUrl });
+  }
+
+  // Co-applicant and guarantor files (0131): person:<id> (uploaded by the applicant), credit:<id> (IRep's report).
+  if (doc.startsWith("person:") || doc.startsWith("credit:")) {
+    const fid = doc.slice(doc.indexOf(":") + 1);
+    const isCredit = doc.startsWith("credit:");
+    const f = (isCredit ? app.credit_reports : app.people_documents)?.find?.((x) => x.id === fid);
+    if (!f?.path) return NextResponse.json({ error: "That file isn't on this application." }, { status: 404 });
+    if (!isCredit && f.type === "photo_id" && role === "owner") {
+      const t = await issueViewToken(admin, { applicationId: id, docType: doc, viewerId, viewerRole: "owner" });
+      return NextResponse.json({ url: `/secure-view/${t}` });
+    }
+    const { data } = await admin.storage.from(isCredit ? "screening-reports" : "applicant-docs").createSignedUrl(f.path, 60);
+    if (!data?.signedUrl) return NextResponse.json({ error: "That file is no longer available (it may have been deleted under our retention policy)." }, { status: 404 });
+    if (!isCredit && f.type === "photo_id" && role === "staff") await logView(admin, { applicationId: id, docType: doc, viewerId, viewerRole: "staff", request });
     return NextResponse.json({ url: data.signedUrl });
   }
 

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import AppFileButton from "@/components/AppFileButton";
+import ApplicationPeopleView from "@/components/ApplicationPeopleView";
 import OwnerSensitiveDocs, { SECURE_TYPES } from "@/components/owner/OwnerSensitiveDocs";
 import AppThread from "@/components/AppThread";
 import ReferenceList from "@/components/ReferenceList";
@@ -181,6 +182,8 @@ function ApplicantDetail({ app, onReload }) {
           </div>
         ) : null}
       </div>
+
+      <ApplicationPeopleView app={app} role="owner" />
 
       <div className="stack" style={{ gap: 8 }}>
         <h4 className="eyebrow">References</h4>

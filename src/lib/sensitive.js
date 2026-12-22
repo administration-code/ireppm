@@ -36,6 +36,12 @@ export async function resolveToken(sb, token) {
     const { data: d } = await sb.from("sensitive_documents").select("id, file_path, mime_type, label, application_id, tenancy_id").eq("id", t.sensitive_document_id).maybeSingle();
     return d ? { token: t, path: d.file_path, mime: d.mime_type, label: d.label, applicationId: d.application_id, tenancyId: d.tenancy_id, sensitiveId: d.id } : null;
   }
+  // A co-applicant's or guarantor's photo ID (0131): doc_type "person:<file id>".
+  if (String(t.doc_type || "").startsWith("person:")) {
+    const { data: pa } = await sb.from("applications").select("id, people_documents").eq("id", t.application_id).maybeSingle();
+    const f = (pa?.people_documents || []).find((x) => x.id === t.doc_type.slice(7));
+    return f?.path ? { token: t, path: f.path, mime: guessMime(f.path), label: `${f.person_name || "Guarantor"}: photo ID`, applicationId: pa.id, docType: t.doc_type } : null;
+  }
   const { data: app } = await sb.from("applications").select("id, documents").eq("id", t.application_id).maybeSingle();
   const doc = (app?.documents || []).find((x) => x.type === t.doc_type);
   if (!doc?.path) return null;

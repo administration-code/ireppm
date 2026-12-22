@@ -77,12 +77,13 @@ export async function loadInbox() {
         "id, preferred_date, preferred_time, notes, status, confirmed_at, created_at, proposed_date, proposed_time, staff_note, listing:listings(address, unit, slug), renter:profiles(full_name, email, phone)"
       )
       .order("created_at", { ascending: false }),
-    sb
-      .from("applications")
-      .select(
-        "id, user_id, listing_id, applicant_name, applicant_email, applicant_phone, applicant_address, applicant_dob, credit_check_started_at, credit_reminder_sent_at, rental_references, credit_summary, credit_report_path, credit_checked_at, reference_notes, owner_id, owner_review_status, owner_review_sent_at, owner_decided_at, owner_decision_note, income_type, documents, credit_consent, consent_at, status, staff_notes, created_at, decided_at, decline_notice_sent_at, decline_reasons, listing:listings(address, unit, slug)"
-      )
-      .order("created_at", { ascending: false }),
+    (async () => {
+      const cols =
+        "id, user_id, listing_id, applicant_name, applicant_email, applicant_phone, applicant_address, applicant_dob, credit_check_started_at, credit_reminder_sent_at, rental_references, credit_summary, credit_report_path, credit_checked_at, reference_notes, owner_id, owner_review_status, owner_review_sent_at, owner_decided_at, owner_decision_note, income_type, documents, credit_consent, consent_at, status, staff_notes, created_at, decided_at, decline_notice_sent_at, decline_reasons, listing:listings(address, unit, slug)";
+      // Co-applicants and guarantor (0131); without them before the migration.
+      const r = await sb.from("applications").select(`${cols}, co_applicants, guarantor, people_documents, credit_reports`).order("created_at", { ascending: false });
+      return r.error ? sb.from("applications").select(cols).order("created_at", { ascending: false }) : r;
+    })(),
     sb
       .from("landlord_inquiries")
       .select("id, name, email, phone, property_address, interest, message, status, created_at")
