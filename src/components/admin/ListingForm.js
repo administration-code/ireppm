@@ -110,6 +110,9 @@ export default function ListingForm({ listing, saved, prefill, unitId }) {
   const isNew = !listing;
   const [form, setForm] = useState(() => (listing ? toForm(listing) : { ...toForm(null), ...prefill }));
   const [status, setStatus] = useState(listing?.status || "draft");
+  const [hold, setHold] = useState(() => ({ at: listing?.on_hold_at || null, note: listing?.on_hold_note || "" }));
+  const [holdNote, setHoldNote] = useState("");
+  const [askHold, setAskHold] = useState(false);
   const [saving, setSaving] = useState("");
   const [uploading, setUploading] = useState(false);
   const [msg, setMsg] = useState(saved && SAVED_MESSAGE[saved] ? SAVED_MESSAGE[saved] : "");
@@ -157,6 +160,11 @@ export default function ListingForm({ listing, saved, prefill, unitId }) {
 
     const sb = getBrowserClient();
     const row = toRow(form, nextStatus);
+    // Leaving "available" (draft or leased) ends any Applicant Pending hold, so a later Publish shows it again.
+    if (!isNew && hold.at && nextStatus !== "available") {
+      const { data: cur } = await sb.from("listings").select("hold_prev_visibility").eq("id", listing.id).maybeSingle();
+      Object.assign(row, { on_hold_at: null, on_hold_note: null, visibility: cur?.hold_prev_visibility || "public", hold_prev_visibility: null });
+    }
     setSaving(nextStatus);
 
     let result;
@@ -186,7 +194,29 @@ export default function ListingForm({ listing, saved, prefill, unitId }) {
     }
     setSaving("");
     setStatus(nextStatus);
+    if (row.on_hold_at === null) setHold({ at: null, note: "" });
     setMsg(SAVED_MESSAGE[nextStatus]);
+  }
+
+  // "Applicant Pending" (same as Chuck's agent portal): off ireppm.ca and no new showing requests, but still
+  // published so "Back On" restores it as it was.
+  async function setPending(on) {
+    setError("");
+    setMsg("");
+    setSaving(on ? "hold" : "unhold");
+    const sb = getBrowserClient();
+    const { data: cur } = await sb.from("listings").select("visibility, hold_prev_visibility, on_hold_at").eq("id", listing.id).maybeSingle();
+    const note = holdNote.trim().slice(0, 300);
+    const changes = on
+      ? { on_hold_at: new Date().toISOString(), on_hold_note: note || null, hold_prev_visibility: cur?.on_hold_at ? cur.hold_prev_visibility : cur?.visibility || "public", visibility: "link" }
+      : { on_hold_at: null, on_hold_note: null, visibility: cur?.hold_prev_visibility || "public", hold_prev_visibility: null };
+    const { error: err } = await sb.from("listings").update(changes).eq("id", listing.id);
+    setSaving("");
+    if (err) return setError("That didn't save. Try again.");
+    setHold({ at: changes.on_hold_at, note: changes.on_hold_note || "" });
+    setAskHold(false);
+    setHoldNote("");
+    setMsg(on ? "Applicant Pending: off ireppm.ca and not taking showing requests." : "Back on: the listing is on ireppm.ca again.");
   }
 
   const title = isNew ? "New listing" : listingTitle(listing);
@@ -412,10 +442,38 @@ export default function ListingForm({ listing, saved, prefill, unitId }) {
       </section>
 
       <div className="save-bar" role="region" aria-label="Save listing">
+        {!isNew && status === "available" && hold.at ? (
+          <p className="small" style={{ margin: 0 }}>
+            <span className="pill ts-upcoming">Applicant Pending</span> since {new Date(hold.at).toLocaleDateString("en-CA", { month: "short", day: "numeric" })}: off
+            ireppm.ca, no new showing requests.{hold.note ? ` Note: ${hold.note}` : ""}
+          </p>
+        ) : null}
+        {askHold && !hold.at ? (
+          <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            <input aria-label="Note (optional)" placeholder="Note (optional), e.g. lease out for signature" value={holdNote} onChange={(e) => setHoldNote(e.target.value)} style={{ minWidth: 260 }} />
+            <button type="button" className="btn primary sm" disabled={busy} onClick={() => setPending(true)}>
+              {saving === "hold" ? "Saving…" : "Take Off the Website"}
+            </button>
+            <button type="button" className="btn ghost sm" onClick={() => setAskHold(false)}>
+              Cancel
+            </button>
+          </div>
+        ) : null}
         <div aria-live="polite" className="save-msg">
           {error ? <div className="warnbox">{error}</div> : msg ? <div className="okbox">{msg}</div> : null}
         </div>
         <div className="row save-actions">
+          {!isNew && status === "available" ? (
+            hold.at ? (
+              <button type="button" className="btn ghost" disabled={busy} onClick={() => setPending(false)}>
+                {saving === "unhold" ? "Saving…" : "Back On (Application Fell Through)"}
+              </button>
+            ) : (
+              <button type="button" className="btn ghost" disabled={busy} onClick={() => setAskHold((v) => !v)} aria-expanded={askHold}>
+                Applicant Pending
+              </button>
+            )
+          ) : null}
           <button type="button" className="btn ghost" disabled={busy || uploading} onClick={() => save("draft")}>
             {saving === "draft" ? "Saving…" : "Save as draft"}
           </button>

@@ -210,6 +210,11 @@ export async function POST(request) {
 
     if (applicantId && mode === "send") await sb.from("applicants").update({ status: "lease_out" }).eq("id", applicantId).eq("status", "approved");
 
+    // A lease sent to an approved applicant takes the unit's listing off the website (Applicant Pending),
+    // the same as Chuck's button. "Back On" on the listing page undoes it.
+    let held = false;
+    if (kind === "lease" && mode === "send" && (f.application_id || applicantId)) held = await holdListingForLease(sb, { applicationId: f.application_id, unitId: f.unit_id }).catch(() => false);
+
     // N4, N5: no Certificate of Service yet. It's made when Chuck taps "I Delivered It" in his Notices
     // to Serve, with his date and method already filled in.
     const certificate = null;
@@ -219,7 +224,7 @@ export async function POST(request) {
       const origin = new URL(request.url).origin;
       url = await senderViewUrl(env.envelopeId, `${origin}/admin/signatures/${row.id}`);
     }
-    return NextResponse.json({ id: row.id, url, certificate });
+    return NextResponse.json({ id: row.id, url, certificate, held });
   } catch (err) {
     await sb
       .from("signature_requests")
@@ -227,4 +232,24 @@ export async function POST(request) {
       .eq("id", row.id);
     return NextResponse.json({ id: row.id, error: err.message, consentRequired: err.consentRequired }, { status: 502 });
   }
+}
+
+async function holdListingForLease(sb, { applicationId, unitId }) {
+  let listingId = null;
+  if (applicationId) {
+    const { data: app } = await sb.from("applications").select("listing_id, status").eq("id", applicationId).maybeSingle();
+    if (app?.status === "approved") listingId = app.listing_id;
+  }
+  if (!listingId && unitId) {
+    const { data: u } = await sb.from("units").select("listing_id").eq("id", unitId).maybeSingle();
+    listingId = u?.listing_id || null;
+  }
+  if (!listingId) return false;
+  const { data: l } = await sb.from("listings").select("id, status, visibility, on_hold_at").eq("id", listingId).maybeSingle();
+  if (!l || l.status !== "available" || l.on_hold_at) return false;
+  const { error } = await sb
+    .from("listings")
+    .update({ on_hold_at: new Date().toISOString(), on_hold_note: "Lease sent for signature", hold_prev_visibility: l.visibility || "public", visibility: "link" })
+    .eq("id", l.id);
+  return !error;
 }

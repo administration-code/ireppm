@@ -33,7 +33,7 @@ export const SAVED_MESSAGE = {
 };
 
 export const LISTING_FIELDS =
-  "id, slug, address, unit, neighbourhood, city, property_type, beds, baths, sqft, rent, available_on, utilities, parking, laundry, description, features, photos, videos, status, utilities_included, parking_option, parking_spots, parking_instructions, laundry_option";
+  "id, slug, address, unit, neighbourhood, city, property_type, beds, baths, sqft, rent, available_on, utilities, parking, laundry, description, features, photos, videos, status, utilities_included, parking_option, parking_spots, parking_instructions, laundry_option, visibility";
 
 export function slugify(text) {
   return String(text || "")

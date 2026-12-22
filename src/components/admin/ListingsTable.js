@@ -23,7 +23,7 @@ export default function ListingsTable() {
     let alive = true;
     getBrowserClient()
       .from("listings")
-      .select("id, address, unit, rent, status, updated_at")
+      .select("id, address, unit, rent, status, updated_at, on_hold_at")
       .then(({ data, error }) => {
         if (!alive) return;
         setState({
@@ -86,7 +86,11 @@ export default function ListingsTable() {
                   <td className="addr">{listingTitle(l)}</td>
                   <td className="r num">{money(l.rent)}</td>
                   <td>
-                    <span className={`pill st-${l.status}`}>{STATUS_LABEL[l.status] || l.status}</span>
+                    {l.status === "available" && l.on_hold_at ? (
+                      <span className="pill ts-upcoming">Applicant Pending</span>
+                    ) : (
+                      <span className={`pill st-${l.status}`}>{STATUS_LABEL[l.status] || l.status}</span>
+                    )}
                   </td>
                   <td className="r">
                     <div className="row-actions">

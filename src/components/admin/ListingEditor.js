@@ -13,7 +13,7 @@ export default function ListingEditor({ id, saved }) {
     let alive = true;
     getBrowserClient()
       .from("listings")
-      .select(LISTING_FIELDS)
+      .select(`${LISTING_FIELDS}, on_hold_at, on_hold_note, hold_prev_visibility`)
       .eq("id", id)
       .maybeSingle()
       .then(({ data }) => {
