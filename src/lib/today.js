@@ -357,6 +357,22 @@ export async function buildToday(sb) {
     }
   }
 
+  // 6b. Vacant units that can't take online applications: no live listing, or a live listing with no unit linked
+  // (an application on it can't be sent to the landlord).
+  {
+    const [{ data: vac }, { data: live }] = await Promise.all([
+      sb.from("units").select("label, status, listing:listings(status), property:properties(address, archived, is_practice)").in("status", ["vacant", "turnover"]),
+      sb.from("listings").select("id, address, unit, units(id)").eq("status", "available"),
+    ]);
+    const lines = [
+      ...(vac || [])
+        .filter((u) => !u.property?.archived && !u.property?.is_practice && u.listing?.status !== "available")
+        .map((u) => `${u.property?.address}, ${u.label} is ${u.status} but ${u.listing ? `its listing is ${u.listing.status}` : "has no listing"}, so renters can't apply online.`),
+      ...(live || []).filter((l) => !l.units?.length).map((l) => `${l.address}${l.unit ? `, ${l.unit}` : ""} is listed but not linked to a unit, so its applications can't go to the landlord.`),
+    ];
+    if (lines.length) sections.push({ title: `Vacancies not open to applications (${lines.length})`, lines: cap(lines, "Listings"), href: "/admin/listings" });
+  }
+
   // 7. Payments needing a match
   const [{ data: unmatched }, { data: pend }] = await Promise.all([
     sb.from("payments").select("amount, payer_name, received_on").eq("status", "unmatched").order("received_on"),
