@@ -78,7 +78,9 @@ export default function StatementItemForm({ propertyId, period, item, onSaved, o
             aria-describedby={`${id}-amt-hint`}
           />
           <span className="small" id={`${id}-amt-hint`}>
-            {deductOnly ? "Type a positive number. It's deducted from the owner." : "Choose below whether it adds or deducts."}
+            {deductOnly
+              ? "Type a positive number. It's deducted from the owner. To credit the owner instead, choose Carry-over, Fee adjustment or Other."
+              : "Choose below whether it credits or deducts."}
           </span>
         </div>
       </div>
@@ -88,7 +90,7 @@ export default function StatementItemForm({ propertyId, period, item, onSaved, o
           <div className="req-actions">
             <label className="check-line">
               <input type="radio" name={`${id}-dir`} value="add" checked={form.direction === "add"} onChange={set("direction")} />
-              Add to owner
+              Credit the owner (adds to the payout)
             </label>
             <label className="check-line">
               <input
@@ -98,7 +100,7 @@ export default function StatementItemForm({ propertyId, period, item, onSaved, o
                 checked={form.direction === "deduct"}
                 onChange={set("direction")}
               />
-              Deduct
+              Deduct from the owner
             </label>
           </div>
         </fieldset>
