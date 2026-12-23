@@ -11,3 +11,11 @@ export const MATCH_METHOD = {
   system: "System",
 };
 export const matchLabel = (m) => MATCH_METHOD[m] || "Before audit";
+
+// Why an automatic match got its kind (payments.match_reason, 0134).
+export const MATCH_REASON = {
+  auto_amount_rent: "Amount matched their rent",
+  auto_amount_utility: "Amount matched their utility share",
+  auto_amount_split: "Rent + utilities, split",
+  auto_amount_unclear: "Amount didn't match: left for staff",
+};

@@ -357,6 +357,25 @@ export async function buildToday(sb) {
     }
   }
 
+  // 6a2. Auto-matched rent on a tenancy with an open N4 or L1 (0134): check before it changes the arrears.
+  {
+    const { data: flagged, error: flagErr } = await sb
+      .from("payments")
+      .select("id, amount, received_on, payer_name, tenancy:tenancies!payments_tenancy_id_fkey(unit:units(label, property:properties(address)))")
+      .not("match_flag", "is", null)
+      .is("match_flag_cleared_at", null)
+      .eq("status", "matched")
+      .order("received_on", { ascending: false })
+      .limit(20);
+    if (!flagErr && flagged?.length) {
+      const lines = flagged.map(
+        (p) =>
+          `${p.payer_name || "A payment"} sent $${Number(p.amount).toFixed(2)} on ${p.received_on}, auto-matched as rent for ${p.tenancy?.unit?.property?.address || "a tenancy"}${p.tenancy?.unit?.label ? `, ${p.tenancy.unit.label}` : ""}, which has an open N4 or L1. Check it before it changes the arrears.`
+      );
+      sections.push({ title: `Payments to Check Against an N4 or L1 (${lines.length})`, lines: cap(lines, "Payments"), href: "/admin/rent/audit" });
+    }
+  }
+
   // 6b. Vacant units that can't take online applications: no live listing, or a live listing with no unit linked
   // (an application on it can't be sent to the landlord).
   {

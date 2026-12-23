@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { getBrowserClient } from "@/lib/supabase";
 import { money } from "@/lib/format";
 import { monthLabel, shortDate, tenancyAddress, thisMonth, methodText } from "@/lib/rent";
-import { MATCH_METHOD, matchLabel } from "@/lib/match-methods";
+import { MATCH_METHOD, MATCH_REASON, matchLabel } from "@/lib/match-methods";
 import RentNav, { RentHead } from "./RentNav";
 
 // Staff: how each payment received in a month was tied to a tenancy, and by whom.
@@ -22,14 +22,12 @@ export default function MatchAudit() {
     const start = `${month}-01`;
     const [y, m] = month.split("-").map(Number);
     const end = m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, "0")}-01`;
-    sb.from("payments")
-      .select(
-        "id, received_on, amount, method, kind, payer_name, source, match_method, matched_by, matched_at, period, tenancy:tenancies!payments_tenancy_id_fkey(id, unit:units(label, property:properties(address, city)), tenancy_tenants(full_name, is_primary))"
-      )
-      .eq("status", "matched")
-      .gte("received_on", start)
-      .lt("received_on", end)
-      .order("received_on", { ascending: false })
+    const base =
+      "id, received_on, amount, method, kind, payer_name, source, match_method, matched_by, matched_at, period, tenancy:tenancies!payments_tenancy_id_fkey(id, unit:units(label, property:properties(address, city)), tenancy_tenants(full_name, is_primary))";
+    const q = (cols) => sb.from("payments").select(cols).eq("status", "matched").gte("received_on", start).lt("received_on", end).order("received_on", { ascending: false });
+    // Why it matched and any N4/L1 flag (0134); without them before the migration.
+    q(`${base}, match_reason, match_flag, match_flag_cleared_at`)
+      .then((r) => (r.error ? q(base) : r))
       .then(async ({ data }) => {
         const list = data || [];
         const ids = [...new Set(list.map((r) => r.matched_by).filter(Boolean))];
@@ -42,6 +40,12 @@ export default function MatchAudit() {
       alive = false;
     };
   }, [month]);
+
+  async function clearFlag(id) {
+    const { error } = await getBrowserClient().from("payments").update({ match_flag_cleared_at: new Date().toISOString() }).eq("id", id);
+    if (error) return window.alert(/locked/i.test(error.message || "") ? error.message : "That didn't save. Try again.");
+    setRows((list) => (list || []).map((r) => (r.id === id ? { ...r, match_flag_cleared_at: new Date().toISOString() } : r)));
+  }
 
   const shown = useMemo(
     () => (rows || []).filter((r) => (!how || (how === "none" ? !r.match_method : r.match_method === how)) && (!who || r.matched_by === who)),
@@ -115,7 +119,18 @@ export default function MatchAudit() {
                   </td>
                   <td className="r num">{money(r.amount)}</td>
                   <td>{r.kind === "rent" && r.period ? monthLabel(r.period) : r.kind.replace(/_/g, " ")}</td>
-                  <td>{matchLabel(r.match_method)}</td>
+                  <td>
+                    {matchLabel(r.match_method)}
+                    {r.match_reason ? <span className="sub-line small">{MATCH_REASON[r.match_reason] || r.match_reason}</span> : null}
+                    {r.match_flag && !r.match_flag_cleared_at ? (
+                      <span className="sub-line small">
+                        <span className="pill req">Check</span> {r.match_flag}{" "}
+                        <button type="button" className="link-btn small" onClick={() => clearFlag(r.id)}>
+                          Mark Checked
+                        </button>
+                      </span>
+                    ) : null}
+                  </td>
                   <td>
                     {r.matched_by ? people[r.matched_by] || "Staff" : r.match_method?.startsWith("auto") || r.match_method === "sender_rule" ? "Website" : "—"}
                     {r.matched_at ? <span className="sub-line small">{shortDate(String(r.matched_at).slice(0, 10))}</span> : null}

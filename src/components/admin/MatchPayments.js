@@ -252,8 +252,13 @@ function MatchCard({ payment, tenancies, onDone }) {
           <p>
             Looks like <b>{primaryTenant(suggested)}</b>, {tenancyAddress(suggested)}
           </p>
+          {payment.notes && /doesn't match this payer/.test(payment.notes) ? (
+            <p className="small" style={{ margin: 0 }}>
+              {payment.notes.slice(payment.notes.indexOf("Amount "))} Choose what it&apos;s for below, then confirm.
+            </p>
+          ) : null}
           <button type="button" className="btn primary sm" onClick={() => match(suggested.id)} disabled={busy}>
-            {busy ? "Saving…" : "Confirm"}
+            {busy ? "Saving…" : `Confirm as ${PAYMENT_KIND_LABEL[kind] || kind}`}
           </button>
         </div>
       ) : null}
