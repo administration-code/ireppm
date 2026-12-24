@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
-import { addTabsByRole, createEnvelope, lockRoleTabs, mergeRoleRecipient, moveFilledTabsToPrefill, removeEmptyRecipients, resolveTemplates, sendDraftEnvelope, senderViewUrl } from "@/lib/docusign";
+import { addTabsByRole, createEnvelope, lockRoleTabs, mergeRoleRecipient, moveFilledTabsToPrefill, removeBlankLockedTabs, removeEmptyRecipients, resolveTemplates, sendDraftEnvelope, senderViewUrl } from "@/lib/docusign";
 import { staffUser } from "@/lib/signatures-server";
 import { fillLeaseSchedule, fitLeaseSchedule, pmLeaseRows } from "@/lib/pm-lease-schedule";
 import {
@@ -189,7 +189,12 @@ export async function POST(request) {
     }
     // Leases: the tenants sign first, and DocuSign hides the landlord's (later) field values from them,
     // so everything IRep filled in goes on sender-owned prefill fields that every signer sees.
-    if (kind === "lease") await moveFilledTabsToPrefill(env.envelopeId);
+    if (kind === "lease") {
+      await moveFilledTabsToPrefill(env.envelopeId);
+      // …and no locked, blank copies of those fields stay behind on anyone (landlord included).
+      // (Leasing only: the landlord's own notice address fields are theirs to fill in.)
+      await removeBlankLockedTabs(env.envelopeId, f.leasing_only ? { keepText: /^Notice / } : {});
+    }
     // Management contracts: initials, boxes, phones and the contract's details (dates, addresses, fees)
     // are added straight away, anchored to the contract's own words and hidden markers.
     if (built.extraTabs) await addTabsByRole(env.envelopeId, built.extraTabs);

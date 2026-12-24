@@ -6,6 +6,7 @@ import { joinNames, splitStreet } from "@/lib/docusign-templates";
 const PROPERTY =
   "id, address, city, postal_code, owner_id, owner_name, owner_email, owner_phone, agreement_start, agreement_renewal, unit_count, custom_fee, monthly_fee, promo_discount, promo_start, promo_end, lot_size_sqft";
 const UNIT = `id, label, unit_type, management_type, market_rent, listing_id, property:properties(${PROPERTY})`;
+const LISTING = "utilities_included, laundry_option, parking_option, parking, features";
 
 // Loads the records a send form prefills from. Query params: tenancy, unit, property, application, applicant.
 export async function loadSignatureContext({ tenancy, unit, property, application, applicant }) {
@@ -52,11 +53,35 @@ export async function loadSignatureContext({ tenancy, unit, property, applicatio
     const { data } = await sb.from("properties").select(PROPERTY).eq("id", property).maybeSingle();
     ctx.property = data;
   }
+  // Is IRep managing the property (collecting rent)? Not just the unit's own flag: a current or upcoming signed
+  // management contract, a completed management contract in the portal, or an active tenancy on a managed unit.
+  if (ctx.property?.id) ctx.irepManages = await irepManagesProperty(sb, ctx.property.id).catch(() => false);
+  // The unit's listing: utilities, laundry and parking the lease's services default to.
+  if (ctx.unit?.listing_id) {
+    const { data } = await sb.from("listings").select(LISTING).eq("id", ctx.unit.listing_id).maybeSingle();
+    ctx.listing = data || null;
+  }
   if (ctx.property?.owner_id) {
     const { data } = await sb.from("owners").select("id, name, email, phone, mailing_address").eq("id", ctx.property.owner_id).maybeSingle();
     ctx.owner = data;
   }
   return ctx;
+}
+
+async function irepManagesProperty(sb, propertyId) {
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Toronto" });
+  const [ag, pm, ten] = await Promise.all([
+    sb.from("property_agreements").select("id").eq("property_id", propertyId).gte("term_end", today).limit(1),
+    sb.from("signature_requests").select("id").eq("property_id", propertyId).eq("kind", "pm_contract").eq("status", "completed").limit(1),
+    sb
+      .from("tenancies")
+      .select("id, unit:units!inner(property_id, management_type)")
+      .eq("unit.property_id", propertyId)
+      .eq("unit.management_type", "managed")
+      .in("status", ["active", "notice"])
+      .limit(1),
+  ]);
+  return Boolean(ag.data?.length || pm.data?.length || ten.data?.length);
 }
 
 export function placeOf(ctx) {

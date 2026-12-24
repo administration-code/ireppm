@@ -526,9 +526,20 @@ function EditTerm({ row, locked, property, contracts, rates, onCancel, onDone })
     if (!err && !locked && row.fee_change_id && changes.monthly_fee != null) {
       await sb.from("property_fee_changes").update({ amount: changes.monthly_fee, rate_type: changes.option }).eq("id", row.fee_change_id);
     }
-    // The newest term's dates are the property's Agreement start and First year end.
-    if (!err && !locked && row.term_no === (await sb.from("property_agreements").select("term_no").eq("property_id", property.id).order("term_no", { ascending: false }).limit(1)).data?.[0]?.term_no) {
-      await sb.from("properties").update({ agreement_start: changes.term_start, agreement_renewal: changes.term_end }).eq("id", property.id);
+    // The property's Agreement start is the first term's start; its current term end is the newest term's end.
+    if (!err) {
+      const { data: terms } = await sb.from("property_agreements").select("term_no, term_start, term_end").eq("property_id", property.id).order("term_no");
+      const first = terms?.[0];
+      const newest = terms?.[terms.length - 1];
+      const patch = {};
+      if (first?.term_start) patch.agreement_start = first.term_start;
+      if (!locked && newest && row.term_no === newest.term_no) patch.agreement_renewal = changes.term_end ?? newest.term_end;
+      if (Object.keys(patch).length) {
+        await sb.from("properties").update(patch).eq("id", property.id);
+        // Before 0135 the database reset the term end when the start changed: put it back.
+        const keepEnd = patch.agreement_renewal ?? property.agreement_renewal;
+        if (patch.agreement_start && keepEnd) await sb.from("properties").update({ agreement_renewal: keepEnd }).eq("id", property.id);
+      }
     }
     setBusy(false);
     if (err) return setError("That didn't save. Try again.");

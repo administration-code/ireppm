@@ -499,7 +499,14 @@ export function buildLease(f, ids, owner) {
   const signer = signerOf(f.signer, owner);
   const landlordName = str(f.landlord_name);
   const total = leaseTotal(f);
-  const partial = partialRent(total, f.start_date);
+  // A mid-month start: pro-rated by default; staff can set the amount themselves or leave the partial period out.
+  const prorated = partialRent(total, f.start_date);
+  const partial =
+    !prorated || f.partial_mode === "none"
+      ? null
+      : f.partial_mode === "custom" && Number(f.partial_amount) > 0
+        ? { ...prorated, amount: cents(Number(f.partial_amount)) }
+        : prorated;
   const monthly = f.term === "monthly";
   const unitAddress = [
     [unitNumber(f.unit_label), [f.street_number, f.street_name].map(str).filter(Boolean).join(" ")].filter(Boolean).join("-"),
@@ -670,6 +677,7 @@ export function buildLease(f, ids, owner) {
     last_month_deposit: Number(f.rent_deposit) > 0 ? cents(f.rent_deposit) : "",
     key_deposit: Number(f.key_deposit) > 0 ? cents(f.key_deposit) : "",
     email_service_consent: "",
+    partial_rent: partial ? { amount: partial.amount, from: partial.from, to: partial.to, mode: f.partial_mode || "prorate" } : null,
     tenants: tenants.map((t, i) => ({ ...t, is_primary: i === 0 })),
   };
 

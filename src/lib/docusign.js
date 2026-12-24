@@ -345,6 +345,28 @@ export async function moveFilledTabsToPrefill(id, { roles = /./, keepBoxes = /^c
   return moved;
 }
 
+// After moveFilledTabsToPrefill: delete the locked fields left blank (a text field IRep didn't fill, a box it
+// left unticked). Nobody can type in them, and they'd only sit under or beside the shared prefill fields.
+// Unlocked fields (e.g. a leasing-only landlord's notice address) and signing fields stay.
+export async function removeBlankLockedTabs(id, { roles = /./, keepBoxes = /^consent/i, keepText = null } = {}) {
+  const data = await getRecipients(id, true);
+  let removed = 0;
+  for (const r of data?.signers || []) {
+    if (!roles.test(String(r.roleName || ""))) continue;
+    const textTabs = (r.tabs?.textTabs || [])
+      .filter((t) => t?.tabId && String(t.locked) === "true" && !String(t.value ?? "").trim() && !(keepText && keepText.test(String(t.tabLabel || ""))))
+      .map((t) => ({ tabId: t.tabId }));
+    const checkboxTabs = (r.tabs?.checkboxTabs || [])
+      .filter((t) => t?.tabId && String(t.locked) === "true" && String(t.selected) !== "true" && !keepBoxes.test(String(t.tabLabel || "")))
+      .map((t) => ({ tabId: t.tabId }));
+    const body = Object.fromEntries(Object.entries({ textTabs, checkboxTabs }).filter(([, v]) => v.length));
+    if (!Object.keys(body).length) continue;
+    await ds(`/envelopes/${id}/recipients/${r.recipientId}/tabs`, { method: "DELETE", body });
+    removed += textTabs.length + checkboxTabs.length;
+  }
+  return removed;
+}
+
 // The sender-owned prefill text fields on a draft, per document: [{ documentId, tabId, tabLabel, value, pageNumber }].
 export async function getPrefillTextTabs(id) {
   const docs = await ds(`/envelopes/${id}/documents`);

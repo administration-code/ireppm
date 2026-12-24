@@ -355,7 +355,7 @@ export default function PropertyForm({ property, initialOwnerId, onSaved }) {
         </label>
         <div className="row2">
           <div className="field">
-            <label htmlFor="p-start">Agreement start</label>
+            <label htmlFor="p-start">Agreement start (managed since)</label>
             <input
               id="p-start"
               type="date"
@@ -379,9 +379,9 @@ export default function PropertyForm({ property, initialOwnerId, onSaved }) {
             />
           </div>
           <div className="field">
-            <label htmlFor="p-renewal">First year (initial term) ends</label>
+            <label htmlFor="p-renewal">Current term ends</label>
             <input id="p-renewal" type="date" value={form.agreement_renewal} onChange={update("agreement_renewal")} aria-describedby="p-renewal-help" />
-            <span id="p-renewal-help" className="small">One year after the start. After that the agreement continues month to month at the same rate (no renewal contract).</span>
+            <span id="p-renewal-help" className="small">The first term is one year from the start. Renewals recorded in Agreement History move this date; the start stays the date IRep first started managing.</span>
           </div>
         </div>
         <fieldset className="field boxed stack" style={{ gap: 10 }}>
