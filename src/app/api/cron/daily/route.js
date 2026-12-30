@@ -194,6 +194,13 @@ export async function GET(request) {
   result.sensitiveCleanup = await deleteExpiredSensitive(sb);
   result.peopleFilesCleanup = await deleteExpiredPeopleFiles(sb);
   result.approvedCleanup = await deleteApprovedAfterTenancy(sb);
+  // Leasing-only tenancies with the lease signed and the leasing fee recorded: mark them placed (0138).
+  try {
+    const { autoPlace } = await import("@/lib/placed");
+    result.placedLeasingOnly = await autoPlace(sb);
+  } catch (err) {
+    result.placedLeasingOnly = { error: err?.message || "failed" };
+  }
   result.applicantCleanup = await deleteWithdrawnApplicantDocs(sb);
   result.screeningCleanup = await deleteExpiredScreeningReports(sb);
   result.creditReminders = await remindOverdueCreditChecks(sb);

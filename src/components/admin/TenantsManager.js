@@ -9,20 +9,24 @@ import { getBrowserClient } from "@/lib/supabase";
 import ContactLine from "@/components/admin/ContactLine";
 import TenancyPicker from "@/components/admin/TenancyPicker";
 import { TenantInputs, tenantRow } from "@/components/admin/TenantsEditor";
-import { TENANCY_STATUS, validateTenant } from "@/lib/admin-properties";
+import { TENANCY_STATUS, isLeasingOnlyUnit, validateTenant } from "@/lib/admin-properties";
 import { CURRENT_STATUSES, loadTenancyOptions, tenancyAddress } from "@/lib/rent";
 import { useLiveRefresh } from "@/lib/useLiveRefresh";
 
 // Every tenant in one place: edit details, move between tenancies, unassign (kept on file,
 // migration 0047), and send the portal invitation, move-in welcome email or PayProp letter.
 const SELECT =
-  "id, full_name, email, phone, is_primary, profile_id, portal_invited_at, created_at, tenancy_id, tenancy:tenancies(id, status, start_date, end_date, renewal_choice, renewal_prompted_at, rent, collects_rent, payprop_letter_path, unit:units(id, label, property:properties(id, address, city, archived)))";
+  "id, full_name, email, phone, is_primary, profile_id, portal_invited_at, created_at, tenancy_id, tenancy:tenancies(id, status, start_date, end_date, renewal_choice, renewal_prompted_at, rent, collects_rent, payprop_letter_path, unit:units(id, label, management_type, property:properties(id, address, city, archived, management_package)))";
 
+// Working lists leave out archived properties and leasing-only tenancies (placed or not yet placed).
+const working = (t) => Boolean(t) && !t.unit?.property?.archived && !isLeasingOnlyUnit(t.unit);
 const FILTERS = [
-  { key: "current", label: "Current", test: (p) => p.tenancy && ["active", "notice"].includes(p.tenancy.status) },
-  { key: "upcoming", label: "Moving In", test: (p) => p.tenancy?.status === "upcoming" },
-  { key: "ending", label: "Lease Ending", test: (p) => leaseEnding(p.tenancy) },
+  { key: "current", label: "Current", test: (p) => working(p.tenancy) && ["active", "notice"].includes(p.tenancy.status) },
+  { key: "upcoming", label: "Moving In", test: (p) => working(p.tenancy) && p.tenancy?.status === "upcoming" },
+  { key: "ending", label: "Lease Ending", test: (p) => working(p.tenancy) && leaseEnding(p.tenancy) },
   { key: "past", label: "Past", test: (p) => p.tenancy?.status === "ended" },
+  { key: "placed", label: "Placed (Leasing Only)", test: (p) => p.tenancy?.status === "placed" || (p.tenancy && !p.tenancy.unit?.property?.archived && isLeasingOnlyUnit(p.tenancy.unit) && p.tenancy.status !== "ended") },
+  { key: "archived", label: "Archived Properties", test: (p) => Boolean(p.tenancy?.unit?.property?.archived) },
   { key: "unassigned", label: "Unassigned", test: (p) => !p.tenancy },
   { key: "all", label: "All", test: () => true },
 ];

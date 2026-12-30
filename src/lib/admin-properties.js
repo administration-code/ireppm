@@ -21,9 +21,17 @@ export const TENANCY_STATUS = {
   active: "Active",
   notice: "Notice given",
   ended: "Ended",
+  placed: "Placed (leasing only)",
 };
 
 export const CURRENT_TENANCY = ["upcoming", "active", "notice"];
+
+// Leasing-only: IRep found the tenant and prepared the lease; the landlord manages and collects rent.
+export const isLeasingOnlyUnit = (unit, property = unit?.property) => unit?.management_type === "leasing_only" || property?.management_package === "leasing_only";
+
+// A tenancy staff work on day to day: current or upcoming, at a live (not archived) property, and not
+// leasing-only. Placed, archived and leasing-only tenancies stay on file but drop out of working lists.
+export const workingTenancy = (t) => Boolean(t) && CURRENT_TENANCY.includes(t.status) && !t.unit?.property?.archived && !isLeasingOnlyUnit(t.unit);
 
 export const UNIT_MANAGEMENT = {
   managed: "Managed",

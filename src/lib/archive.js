@@ -33,7 +33,8 @@ async function loadBlocked(sb) {
       const e = clean(t.email);
       if (!e) continue;
       const p = t.tenancy?.unit?.property;
-      if (p?.archived === true) set.add(e);
+      // Archived property, or a placed (leasing-only) tenancy: IRep's part is done (0138).
+      if (p?.archived === true || t.tenancy?.status === "placed") set.add(e);
       else if (t.tenancy && ["active", "notice", "upcoming"].includes(t.tenancy.status)) live.add(e);
       if (p?.is_practice) test.add(e);
       else if (t.tenancy) liveTest.add(e);

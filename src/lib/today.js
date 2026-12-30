@@ -297,20 +297,24 @@ export async function buildToday(sb) {
 
   // 5. Move-ins and move-outs in the next 14 days
   const [{ data: ins }, { data: outs }] = await Promise.all([
-    sb.from("tenancies").select("start_date, unit:units(label, property:properties(address)), tenancy_tenants(full_name, is_primary)").eq("status", "upcoming").gte("start_date", today).lte("start_date", in14).order("start_date"),
-    sb.from("tenancies").select("move_out_date, unit:units(label, property:properties(address)), tenancy_tenants(full_name, is_primary)").in("status", ["active", "notice"]).gte("move_out_date", today).lte("move_out_date", in14).order("move_out_date"),
+    sb.from("tenancies").select("start_date, unit:units(label, management_type, property:properties(address, archived, management_package)), tenancy_tenants(full_name, is_primary)").eq("status", "upcoming").gte("start_date", today).lte("start_date", in14).order("start_date"),
+    sb.from("tenancies").select("move_out_date, unit:units(label, management_type, property:properties(address, archived, management_package)), tenancy_tenants(full_name, is_primary)").in("status", ["active", "notice"]).gte("move_out_date", today).lte("move_out_date", in14).order("move_out_date"),
   ]);
+  // Archived properties never; leasing-only move-outs aren't IRep's to handle (0138).
+  const leasingOnlyUnit = (u) => u?.management_type === "leasing_only" || u?.property?.management_package === "leasing_only";
+  const insLive = (ins || []).filter((t) => !t.unit?.property?.archived);
+  const outsLive = (outs || []).filter((t) => !t.unit?.property?.archived && !leasingOnlyUnit(t.unit));
   sections.push({
     title: "Move-ins / move-outs (14 days)",
     lines: cap(
-      [...(ins || []).map((t) => `IN ${md(t.start_date)}: ${names(t)}, ${place(t.unit)}`), ...(outs || []).map((t) => `OUT ${md(t.move_out_date)}: ${names(t)}, ${place(t.unit)}`)],
+      [...insLive.map((t) => `IN ${md(t.start_date)}: ${names(t)}, ${place(t.unit)}`), ...outsLive.map((t) => `OUT ${md(t.move_out_date)}: ${names(t)}, ${place(t.unit)}`)],
       "Properties"
     ),
   });
 
   // 6. Renewals and deadlines this week
   const [{ data: ends }, { data: n4ends }, { data: pm }, { data: invs }] = await Promise.all([
-    sb.from("tenancies").select("end_date, renewal_choice, unit:units(label, property:properties(address)), tenancy_tenants(full_name, is_primary)").in("status", ["active"]).gte("end_date", today).lte("end_date", addDays(today, 90)).is("renewal_choice", null).order("end_date"),
+    sb.from("tenancies").select("end_date, renewal_choice, unit:units(label, management_type, property:properties(address, archived, management_package)), tenancy_tenants(full_name, is_primary)").in("status", ["active"]).gte("end_date", today).lte("end_date", addDays(today, 90)).is("renewal_choice", null).order("end_date"),
     sb.from("notices").select("effective_date, form, tenancy:tenancies(unit:units(label, property:properties(address)), tenancy_tenants(full_name, is_primary))").gte("effective_date", today).lte("effective_date", in7).eq("status", "served"),
     sb.from("properties").select("address, agreement_renewal").eq("archived", false).gte("agreement_renewal", today).lte("agreement_renewal", addDays(today, 30)),
     sb.from("invoices").select("invoice_no, bill_to_name, due_date").eq("status", "sent").lte("due_date", in7),
@@ -320,7 +324,7 @@ export async function buildToday(sb) {
     lines: cap(
       [
         ...(n4ends || []).map((n) => `${n.form} ends ${md(n.effective_date)}: ${names(n.tenancy)}, ${place(n.tenancy?.unit)}`),
-        ...(ends || []).map((t) => `Lease ends ${md(t.end_date)}, no renewal answer: ${names(t)}, ${place(t.unit)}`),
+        ...(ends || []).filter((t) => !t.unit?.property?.archived && !leasingOnlyUnit(t.unit)).map((t) => `Lease ends ${md(t.end_date)}, no renewal answer: ${names(t)}, ${place(t.unit)}`),
         ...(pm || []).map((p) => `PM contract renews ${md(p.agreement_renewal)}: ${p.address}`),
         ...(invs || []).map((i) => `Invoice INV-${String(i.invoice_no).padStart(5, "0")} due ${md(i.due_date)}: ${i.bill_to_name}`),
       ],

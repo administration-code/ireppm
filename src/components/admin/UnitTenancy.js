@@ -11,6 +11,7 @@ import CurrentTenancy from "./CurrentTenancy";
 import TenancyApplication from "./TenancyApplication";
 import BankingFiles from "./BankingFiles";
 import PadBadge from "./PadBadge";
+import { MarkPlaced, PlacedTenancy } from "./LeasingPlacement";
 import RentLedger from "./RentLedger";
 import RentMonths from "./RentMonths";
 import RecordSignatures from "./signatures/RecordSignatures";
@@ -41,7 +42,7 @@ import InspectionsList from "./InspectionsList";
 async function loadUnit(id) {
   const sb = getBrowserClient();
   const [u, t] = await Promise.all([
-    sb.from("units").select(`${UNIT_FIELDS}, property:properties(id, address, city)`).eq("id", id).maybeSingle(),
+    sb.from("units").select(`${UNIT_FIELDS}, property:properties(id, address, city, archived, management_package)`).eq("id", id).maybeSingle(),
     sb
       .from("tenancies")
       .select(`${TENANCY_FIELDS}, tenancy_tenants(${TENANT_FIELDS})`)
@@ -96,6 +97,9 @@ export default function UnitTenancy({ id }) {
   const next = current && current.status !== "upcoming" ? tenancies.find((t) => t.status === "upcoming") || null : null;
   const canStartNext = current && current.status !== "upcoming" && !next && Boolean(current.move_out_date);
   const past = tenancies.filter((t) => t.status === "ended");
+  // Leasing only (0138): the tenancy IRep placed, kept on file once it's off the working lists.
+  const placed = tenancies.find((t) => t.status === "placed") || null;
+  const leasingOnly = unit.management_type === "leasing_only" || unit.property?.management_package === "leasing_only";
 
   return (
     <div className="stack" style={{ gap: 24 }}>
@@ -140,6 +144,14 @@ export default function UnitTenancy({ id }) {
         title="Applicants for This Unit"
       />
 
+      {placed ? (
+        <>
+          <PlacedTenancy key={`placed-${placed.id}`} tenancy={placed} onChanged={reload} />
+          <TenancyApplication key={`papp-${placed.id}`} tenancy={placed} />
+          <RecordSignatures type="tenancy" id={placed.id} unitId={unit.id} />
+        </>
+      ) : null}
+      {current && leasingOnly ? <MarkPlaced tenancy={current} onChanged={reload} /> : null}
       {current ? (
         <>
           <CurrentTenancy key={`${current.id}-${current.status}`} tenancy={current} onChanged={reload} />

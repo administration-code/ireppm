@@ -3,6 +3,10 @@ import { sendMail, SITE_URL } from "@/lib/application-review";
 import { PAYMENT_INFO } from "@/lib/payment-info";
 import { SITE } from "@/lib/site";
 
+// Same rule as Notice to Tenants: current or upcoming, not at an archived property, not leasing-only (0138).
+const workingTenancy = (t) =>
+  Boolean(t) && ["upcoming", "active", "notice"].includes(t.status) && !t.unit?.property?.archived && t.unit?.management_type !== "leasing_only" && t.unit?.property?.management_package !== "leasing_only";
+
 // Invitations to the website for owners and tenants who are already with IRep but have no account yet.
 // Accounts link to the owner / tenant record by email automatically when they first sign in,
 // so the invitation only has to get them to sign in with the same address.
@@ -79,7 +83,7 @@ export async function inviteCandidates(admin) {
       .order("name"),
     admin
       .from("tenancy_tenants")
-      .select("id, full_name, email, profile_id, portal_invited_at, tenancy:tenancies(id, status, start_date, unit:units(label, property:properties(address)))")
+      .select("id, full_name, email, profile_id, portal_invited_at, tenancy:tenancies(id, status, start_date, unit:units(label, management_type, property:properties(address, archived, management_package)))")
       .order("full_name"),
   ]);
   if (owners.error) throw new Error(owners.error.message);
@@ -96,7 +100,8 @@ export async function inviteCandidates(admin) {
         detail: (o.properties || []).filter((p) => !p.archived).map((p) => p.address).join(", "),
       })),
     tenants: (people.data || [])
-      .filter((p) => ["upcoming", "active", "notice"].includes(p.tenancy?.status))
+      // Same rule as Notice to Tenants: no archived properties, leasing-only or placed tenancies.
+      .filter((p) => workingTenancy(p.tenancy))
       .map((p) => ({
         id: p.id,
         name: p.full_name,
@@ -125,10 +130,10 @@ export async function sendInvites(admin, { owners = [], tenants = [] }) {
   if (tenants.length) {
     const { data } = await admin
       .from("tenancy_tenants")
-      .select("id, full_name, email, profile_id, tenancy:tenancies(status, start_date, unit:units(label, property:properties(address)))")
+      .select("id, full_name, email, profile_id, tenancy:tenancies(status, start_date, unit:units(label, management_type, property:properties(address, archived, management_package)))")
       .in("id", tenants);
     for (const p of data || []) {
-      if (!p.email || p.profile_id || !p.tenancy) { skipped.push(p.full_name); continue; }
+      if (!p.email || p.profile_id || !workingTenancy(p.tenancy)) { skipped.push(p.full_name); continue; }
       const r = await sendMail(tenantInviteEmail(p, p.tenancy));
       if (r.sent) {
         sent += 1;
