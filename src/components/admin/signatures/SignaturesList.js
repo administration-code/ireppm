@@ -263,6 +263,9 @@ export default function SignaturesList() {
             <Link className="btn primary sm" href="/admin/signatures/new?kind=draft">
               Draft a document
             </Link>
+            <Link className="btn primary sm" href="/admin/signatures/new?kind=N9">
+              N9 (Tenant&apos;s Notice)
+            </Link>
             <Link className="btn primary sm" href="/admin/signatures/new?kind=N11">
               N11 (end a tenancy)
             </Link>

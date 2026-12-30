@@ -22,7 +22,9 @@ export async function POST(request) {
   const b = await request.json().catch(() => ({}));
 
   const draftText = typeof b.draft_body === "string" ? b.draft_body.replace(/\r\n/g, "\n").trim().slice(0, 60000) : "";
-  const paths = draftText ? [] : (Array.isArray(b.files) ? b.files : []).filter((f) => /^uploads\/[\w./-]+\.pdf$/i.test(str(f?.path)));
+  // From "Draft a document" (draft: true): text, PDFs, or both. From "Upload a document": PDFs only.
+  const drafting = b.draft === true || Boolean(draftText);
+  const paths = (Array.isArray(b.files) ? b.files : []).filter((f) => /^uploads\/[\w./-]+\.pdf$/i.test(str(f?.path)));
   if (!draftText && !paths.length) return NextResponse.json({ error: "Upload a PDF or write the document first." }, { status: 400 });
   const title = str(b.title);
   if (!title) return NextResponse.json({ error: "Give the document a title." }, { status: 400 });
@@ -34,7 +36,8 @@ export async function POST(request) {
   if (bad) return NextResponse.json({ error: `Every signer needs a name and a valid email (check ${bad.name || bad.email}).` }, { status: 400 });
 
   // A document written on the website: IRep letterhead, the text, and a signature block per signer
-  // (hidden anchors place each signer's signature and date fields automatically).
+  // (hidden anchors place each signer's signature and date fields automatically). PDFs follow it as
+  // attachments. A draft that's only PDFs gets a signature page after them instead.
   const documents = [];
   if (draftText) {
     documents.push({
@@ -47,7 +50,9 @@ export async function POST(request) {
   }
 
   // The PDFs, from storage.
-  for (const [i, f] of paths.entries()) {
+  const firstPdf = documents.length + 1;
+  for (const [n, f] of paths.entries()) {
+    const i = firstPdf - 1 + n;
     const { data, error } = await sb.storage.from(SIGNED_BUCKET).download(f.path);
     if (error || !data) return NextResponse.json({ error: `Couldn't read ${f.name || "the file"}. Upload it again.` }, { status: 400 });
     const buf = Buffer.from(await data.arrayBuffer());
@@ -61,7 +66,20 @@ export async function POST(request) {
       documentBase64: buf.toString("base64"),
     });
   }
-
+  const signaturePage = drafting && !draftText && paths.length > 0;
+  if (signaturePage) {
+    const n = documents.length + 1;
+    const files = paths.map((f) => str(f.name)).filter(Boolean);
+    const intro = files.length ? `By signing below, each person signs the attached document${files.length > 1 ? "s" : ""}: ${files.join(", ")}.` : "";
+    documents.push({
+      documentId: String(n),
+      name: "Signatures",
+      fileExtension: "html",
+      order: String(n),
+      documentBase64: Buffer.from(draftHtml(`Signatures: ${title}`, intro, signers), "utf8").toString("base64"),
+    });
+  }
+  const anchored = Boolean(draftText) || signaturePage;
   const ordered = Boolean(b.signing_order);
   const recipients = {
     signers: signers.map((s, i) => ({
@@ -70,7 +88,7 @@ export async function POST(request) {
       roleName: s.role,
       name: s.name,
       email: s.email,
-      ...(draftText
+      ...(anchored
         ? {
             tabs: {
               signHereTabs: [{ anchorString: `/sn${i + 1}/`, anchorUnits: "pixels", anchorYOffset: "-6", anchorIgnoreIfNotPresent: "true" }],
@@ -96,7 +114,9 @@ export async function POST(request) {
       property_id: b.property_id || null,
       owner_id: b.owner_id || null,
       recipients: signers.map((s, i) => ({ role: s.role, name: s.name, email: s.email, routing_order: ordered ? i + 1 : 1, status: "created" })),
-      terms: draftText ? { type: "draft", body: draftText } : { type: "upload", files: paths.map((f) => ({ path: f.path, name: str(f.name) })) },
+      terms: draftText
+        ? { type: "draft", body: draftText, ...(paths.length ? { files: paths.map((f) => ({ path: f.path, name: str(f.name) })) } : {}) }
+        : { type: "upload", files: paths.map((f) => ({ path: f.path, name: str(f.name) })), ...(signaturePage ? { signature_page: true } : {}) },
       email_subject: emailSubject,
       sent_by: staff.id,
     })

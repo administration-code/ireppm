@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
-import { createEnvelope, resolveTemplates } from "@/lib/docusign";
+import { createEnvelope, moveFilledTabsToPrefill, removeEmptyRecipients, resolveTemplates, sendDraftEnvelope } from "@/lib/docusign";
 import { alertStaff } from "@/lib/signatures-server";
 import { notifyOwnerMoveOut } from "@/lib/owner-move-out";
 import { KIND_TEMPLATES, buildN9 } from "@/lib/docusign-templates";
@@ -84,7 +84,12 @@ export async function POST(request) {
   if (insertError) return NextResponse.json({ error: insertError.message }, { status: 500 });
 
   try {
-    const env = await createEnvelope({ ...built.definition, emailSubject, status: "sent" });
+    const env = await createEnvelope({ ...built.definition, emailSubject, status: "created" });
+    await sb.from("signature_requests").update({ envelope_id: env.envelopeId }).eq("id", row.id);
+    await removeEmptyRecipients(env.envelopeId);
+    // Every tenant sees the filled-in form, not just Tenant 1 (see moveFilledTabsToPrefill).
+    await moveFilledTabsToPrefill(env.envelopeId, { roles: /^Tenant \d+$/ });
+    await sendDraftEnvelope(env.envelopeId);
     const now = new Date().toISOString();
     await sb
       .from("signature_requests")

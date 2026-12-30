@@ -74,7 +74,12 @@ export default function UploadForm({ ctx, mode = "upload" }) {
     if (notPdf) return setError(`${notPdf.name} isn't a PDF. Save or print it as a PDF first.`);
     const big = picked.find((f) => f.size > MAX_MB * 1024 * 1024);
     if (big) return setError(`${big.name} is over ${MAX_MB} MB.`);
-    setFiles((f) => [...f, ...picked].slice(0, 5));
+    // The same file picked twice (or a double change event) is listed once.
+    setFiles((f) => {
+      const key = (x) => `${x.name}|${x.size}|${x.lastModified}`;
+      const seen = new Set(f.map(key));
+      return [...f, ...picked.filter((x) => !seen.has(key(x)) && seen.add(key(x)))].slice(0, 5);
+    });
     if (!title && picked[0]) setTitle(picked[0].name.replace(/\.pdf$/i, ""));
   }
 
@@ -82,7 +87,9 @@ export default function UploadForm({ ctx, mode = "upload" }) {
 
   async function submit() {
     setError("");
-    if (drafting && draftBody.trim().length < 20) return setError("Write the document first.");
+    const hasText = drafting && draftBody.trim().length > 0;
+    if (drafting && !hasText && !files.length) return setError("Write the document or add a PDF to send.");
+    if (hasText && draftBody.trim().length < 20) return setError("The document text is very short. Write it out, or clear it and send just the PDF.");
     if (!drafting && !files.length) return setError("Choose the PDF to Send.");
     if (!title.trim()) return setError("Give it a title, like “Lease amendment: 1753 Benjamin Ave, Upper”.");
     const people = signers.filter((s) => s.name.trim() || s.email.trim());
@@ -92,7 +99,7 @@ export default function UploadForm({ ctx, mode = "upload" }) {
     setBusy("upload");
     const sb = getBrowserClient();
     const uploaded = [];
-    for (const f of drafting ? [] : files) {
+    for (const f of files) {
       const path = `uploads/${randomId()}/${safe(f.name.endsWith(".pdf") ? f.name : `${f.name}.pdf`)}`;
       const { error: upErr } = await sb.storage.from(BUCKET).upload(path, f, { contentType: "application/pdf", upsert: false });
       if (upErr) {
@@ -109,7 +116,8 @@ export default function UploadForm({ ctx, mode = "upload" }) {
       const res = await docusignApi("/upload", {
         body: {
           files: uploaded,
-          draft_body: drafting ? draftBody : undefined,
+          draft_body: hasText ? draftBody : undefined,
+          draft: drafting,
           title: title.trim(),
           signers: people,
           signing_order: ordered,
@@ -142,12 +150,16 @@ export default function UploadForm({ ctx, mode = "upload" }) {
           <p className="small" style={{ margin: 0 }}>
             Ending a tenancy early? Use the{" "}
             <a href={`/admin/signatures/new?kind=N11${ctx.tenancy?.id ? `&tenancy=${ctx.tenancy.id}` : ""}`}>official N11 form</a> instead. You
-            can add your own terms to it on an extra page.
+            can add your own terms to it on an extra page. Tenant giving notice? Use the{" "}
+            <a href={`/admin/signatures/new?kind=N9${ctx.tenancy?.id ? `&tenancy=${ctx.tenancy.id}` : ""}`}>official N9 form</a>: it&apos;s filled in
+            from the tenancy, with the tenant&apos;s signature and date in the form&apos;s own boxes.
           </p>
         ) : null}
         {drafting ? (
           <div className="field">
-            <label htmlFor="up-body">Document text</label>
+            <label htmlFor="up-body">
+              Document text <span className="small">(optional if you add a PDF below)</span>
+            </label>
             <textarea
               id="up-body"
               rows={18}
@@ -162,17 +174,25 @@ export default function UploadForm({ ctx, mode = "upload" }) {
             </span>
           </div>
         ) : null}
-        <div className="field" hidden={drafting}>
+        <div className="field">
           <span className="label-text">
-            PDF to Send <span className="small">(up to {MAX_MB} MB; several PDFs are sent as one envelope)</span>
+            {drafting ? "PDF to Send (Optional)" : "PDF to Send"}{" "}
+            <span className="small">(up to {MAX_MB} MB; several PDFs are sent as one envelope)</span>
           </span>
+          {drafting ? (
+            <span className="small">
+              With document text, the PDFs go after it as attachments and everyone signs at the end of the text. With only a PDF, a signature
+              page is added after it with everyone&apos;s fields placed; you can drag them onto the PDF&apos;s own boxes in DocuSign before
+              sending.
+            </span>
+          ) : null}
           {files.length ? (
             <ul className="plain-list">
               {files.map((f, i) => (
                 <li key={`${f.name}-${i}`} className="file-row">
                   <span>{f.name}</span>
-                  <button type="button" className="btn ghost sm" onClick={() => setFiles((l) => l.filter((_, j) => j !== i))}>
-                    Remove<span className="visually-hidden"> {f.name}</span>
+                  <button type="button" className="btn ghost sm" aria-label={`Remove ${f.name}`} onClick={() => setFiles((l) => l.filter((_, j) => j !== i))}>
+                    Remove
                   </button>
                 </li>
               ))}
