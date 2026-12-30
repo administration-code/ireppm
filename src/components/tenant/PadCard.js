@@ -23,6 +23,7 @@ export default function PadCard({ homes = [] }) {
     load();
   }, [load]);
   if (!state?.homes?.length) return null;
+  const beforeCutoff = new Date().toLocaleDateString("en-CA", { timeZone: "America/Toronto" }) <= (state.cutoff || "2027-01-15");
   const label = (id) => (homes.length > 1 ? homes.find((h) => h.tenancy_id === id)?.address || "" : "");
 
   async function signUp(id) {
@@ -43,8 +44,9 @@ export default function PadCard({ homes = [] }) {
       <h3>Pay Rent Automatically (PAD)</h3>
       <p className="small" style={{ margin: 0 }}>
         With pre-authorized debit (PAD), your rent comes out of your bank account automatically through PayProp on the day it&apos;s due, so
-        you never miss a payment. <b>Sign up now: automatic payments start {longDay(state.start)}.</b> To start with the{" "}
-        {longDay(state.start)} rent, sign up by {longDay(state.cutoff)} so we have time to set it up. You sign PayProp&apos;s form online: we fill in your details and
+        you never miss a payment.{" "}
+        {beforeCutoff ? <b>Sign up by January 15 to start February 1, 2027 (later sign-ups start the following month).</b> : <b>Available now.</b>} You
+        sign PayProp&apos;s form online: we fill in your details and
         you add your bank details. Your banking information goes through our secure portal only, never by email. You can cancel with 30
         days&apos; notice.
       </p>
