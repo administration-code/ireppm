@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { insuranceReminders, leaseEndPrompts } from "@/lib/tenant-notices";
 import { showingReminders } from "@/lib/showings";
-import { ensureAutoReminders, syncOutstanding } from "@/lib/signatures-sync";
+import { ensureAutoReminders, saveImportedFiles, syncOutstanding } from "@/lib/signatures-sync";
 import { oldAddressReminders } from "@/lib/etransfer-reminders";
 import { resolvePaidN4s } from "@/lib/n4-paid";
 import { buildToday } from "@/lib/today";
@@ -217,6 +217,7 @@ export async function GET(request) {
     ["drawDigest", (db) => drawDigest(db, new Date().toLocaleDateString("en-CA", { timeZone: "America/Toronto" }))],
     ["signatures", syncOutstanding],
     ["autoReminders", ensureAutoReminders],
+    ["importedFiles", saveImportedFiles],
     ["oldAddressReminders", oldAddressReminders],
     ["paidN4s", resolvePaidN4s],
     ["todayEmail", sendTodayEmail],

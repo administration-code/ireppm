@@ -83,6 +83,34 @@ export async function syncOutstanding(sb) {
 
 // Turns on automatic reminders for envelopes out for signature that don't have them yet
 // (sent before reminders were automated, or made straight in DocuSign). Runs with the daily job.
+// Contracts and leases signed straight in DocuSign and linked to the portal afterwards (terms.imported)
+// have no saved copy: save the signed PDF and certificate, a few a day. Status and follow-ups are untouched.
+export async function saveImportedFiles(sb) {
+  const { saveFiles } = await import("@/lib/signatures-server");
+  const { data: rows } = await sb
+    .from("signature_requests")
+    .select("*")
+    .eq("status", "completed")
+    .is("signed_file_path", null)
+    .not("envelope_id", "is", null)
+    .in("kind", ["pm_contract", "lease", "lease_amendment"])
+    .contains("terms", { imported: true })
+    .order("completed_at", { ascending: false })
+    .limit(15);
+  const result = { saved: 0, errors: 0 };
+  for (const row of rows || []) {
+    try {
+      const changes = await saveFiles(sb, row);
+      if (Object.keys(changes).length) await sb.from("signature_requests").update(changes).eq("id", row.id);
+      result.saved += 1;
+    } catch (err) {
+      console.error("[docusign] saving imported files failed:", row.envelope_id, err?.message || err);
+      result.errors += 1;
+    }
+  }
+  return result;
+}
+
 export async function ensureAutoReminders(sb) {
   const { applyReminderSchedule, REMIND_AFTER, REMIND_EVERY } = await import("@/lib/docusign");
   const { data: open } = await sb

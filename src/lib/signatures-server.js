@@ -91,7 +91,7 @@ async function readLeaseConsent(envelopeId) {
   };
 }
 
-async function saveFiles(sb, row) {
+export async function saveFiles(sb, row) {
   const changes = {};
   const base = `${row.kind}/${row.id}`;
   if (!row.signed_file_path) {
