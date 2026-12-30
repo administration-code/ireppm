@@ -1,6 +1,11 @@
 import Link from "next/link";
 import { SITE } from "@/lib/site";
 import { PAYMENT_INFO } from "@/lib/payment-info";
+import RichText from "@/components/RichText";
+import { resourceBlocks } from "@/lib/resources-server";
+
+// Staff edit some blocks on Settings → Resources Page; refresh at least every few minutes.
+export const revalidate = 300;
 
 export const metadata = {
   title: "Resources for Tenants and Landlords",
@@ -13,7 +18,18 @@ const A = ({ href, children }) => (
   </a>
 );
 
-export default function ResourcesPage() {
+export default async function ResourcesPage() {
+  const blocks = await resourceBlocks();
+  const Block = ({ k, level = 3 }) => {
+    const b = blocks[k];
+    const H = level === 2 ? "h2" : "h3";
+    return (
+      <>
+        <H id={k.replace("resources.", "")}>{b.title}</H>
+        <RichText text={b.text} />
+      </>
+    );
+  };
   return (
     <section className="block">
       <div className="wrap">
@@ -25,7 +41,13 @@ export default function ResourcesPage() {
             These links go to the official sources. If you&apos;re not sure what applies to you, ask us, or get independent legal advice.
           </p>
 
+          <h2 id="working-with-us">Working With IRep</h2>
+          <Block k="resources.who" />
+          <Block k="resources.response" />
+          <Block k="resources.security" />
+
           <h2 id="tenants">For Tenants</h2>
+          <Block k="resources.tenant_portal" />
           <h3>Your Rights and Responsibilities</h3>
           <ul>
             <li>
@@ -47,6 +69,11 @@ export default function ResourcesPage() {
           <p>
             <b>{PAYMENT_INFO.preferred} is our preferred way to pay.</b> {PAYMENT_INFO.preferredSteps.join(" ")} Learn about{" "}
             <A href="https://payprop.com/ca">PayProp</A>.
+          </p>
+          <p id="pad">
+            <b>Pay automatically (PAD).</b> From February 1, 2027 you can have your rent taken from your bank account automatically through
+            PayProp, on the day it&apos;s due. Sign up in your <Link href="/account#pad">tenant portal</Link> under Pay Rent Automatically (PAD):
+            your details are filled in, you add your bank details and sign online. Never email a PAD form or void cheque.
           </p>
           <p>{PAYMENT_INFO.fallbackNote}</p>
 
@@ -82,6 +109,14 @@ export default function ResourcesPage() {
           </ul>
 
           <h2 id="landlords">For Landlords</h2>
+          <Block k="resources.owner_portal" />
+          <Block k="resources.owner_repairs" />
+          <h3>Payout Banking Details</h3>
+          <p>
+            Upload a void cheque or direct deposit form in your <Link href="/owner#banking">owner portal</Link> under Payout Banking Details. We&apos;ll
+            confirm by email once your payouts are set up in PayProp.
+          </p>
+          <h3>Rules and Guides</h3>
           <ul>
             <li>
               <A href="https://www.ontario.ca/page/renting-ontario-your-rights">Renting in Ontario: rights and responsibilities</A>
@@ -104,7 +139,7 @@ export default function ResourcesPage() {
           <ol>
             <li>
               Start with us: email <a href={`mailto:${SITE.email}`}>{SITE.email}</a> or call <a href={`tel:${SITE.phone}`}>{SITE.phone}</a>.
-              Tell us what happened and what you&apos;d like done. We aim to reply within two business days.
+              Tell us what happened and what you&apos;d like done. We aim to reply within 48 business hours.
             </li>
             <li>If it isn&apos;t resolved, ask for it to go to the owners of IRep Property Management, who will review it personally.</li>
             <li>

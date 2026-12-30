@@ -31,6 +31,11 @@ export async function POST(request) {
   const staff = await staffFromRequest(sb, request);
   if (!staff) return NextResponse.json({ error: "Staff sign-in required." }, { status: 401 });
   const input = await request.json().catch(() => ({}));
+  if (input.action === "banking_set_up") {
+    const { markSetUp } = await import("@/lib/banking");
+    const out = await markSetUp(sb, staff, String(input.id || ""));
+    return NextResponse.json(out, { status: out.error ? 400 : 200 });
+  }
   if (input.action !== "notice_not_needed") return NextResponse.json({ error: "Unknown action." }, { status: 400 });
   const { markServiceNotNeeded } = await import("@/lib/serve-notice");
   const out = await markServiceNotNeeded(sb, staff, String(input.id || ""));

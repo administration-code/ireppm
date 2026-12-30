@@ -19,6 +19,7 @@ export const SIG_KIND = {
   N5: "N5",
   N9: "N9",
   N11: "N11",
+  PAD: "PAD (pre-authorized debit)",
   certificate_of_service: "Certificate of Service",
   other: "Consent forms and uploads",
 };

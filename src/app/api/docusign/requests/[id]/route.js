@@ -17,6 +17,11 @@ export async function POST(request, { params }) {
   const { data: row } = await sb.from("signature_requests").select("*").eq("id", id).maybeSingle();
   if (!row) return NextResponse.json({ error: "Not found." }, { status: 404 });
 
+  // A signed PAD form has bank details on it: staff open the filed copy on the unit page (secure, logged link).
+  if (row.kind === "PAD" && row.status === "completed" && ["open", "fields-get", "page-image", "recipient-preview", "file"].includes(body.action)) {
+    return NextResponse.json({ error: "This PAD form has banking details. Open it from the unit page (Pre-Authorized Debit), where views are logged." }, { status: 403 });
+  }
+
   try {
     switch (body.action) {
       case "file": {

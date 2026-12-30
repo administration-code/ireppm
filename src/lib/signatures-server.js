@@ -277,6 +277,24 @@ export async function syncRequest(sb, row, { eventStatus } = {}) {
     return fresh || current;
   }
 
+  // PAD forms hold banking details: filed on the tenancy as Sensitive, never in signed-documents (0137).
+  if (current.kind === "PAD") {
+    if (current.status === "completed") {
+      try {
+        const { padCompleted } = await import("@/lib/pad");
+        await padCompleted(sb, current);
+      } catch (err) {
+        await sb.from("signature_requests").update({ error: err.message }).eq("id", row.id);
+        if (before !== "completed") await alertStaff(`PAD signed, but needs attention: ${current.title}`, [`${current.title} was signed, but we couldn't file it on the tenancy.`, err.message], row.id);
+        throw err;
+      }
+    } else if (status !== before && (status === "declined" || status === "voided")) {
+      await alertStaff(`${status === "declined" ? "Declined" : "Voided"}: ${current.title}`, [`${current.title} was ${status} in DocuSign.`], row.id);
+    }
+    const { data: fresh } = await sb.from("signature_requests").select("*").eq("id", row.id).maybeSingle();
+    return fresh || current;
+  }
+
   if (current.kind === "lease" && ["sent", "delivered", "completed"].includes(current.status) && before === "draft") {
     await sendLeaseConsents(sb, current);
   }

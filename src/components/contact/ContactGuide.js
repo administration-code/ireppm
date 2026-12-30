@@ -140,6 +140,10 @@ export function ContactGuideCard({ audience, open = false }) {
       </summary>
       <div style={{ marginTop: 16 }}>
         <ContactGuide audience={audience} headingLevel={3} />
+        <p className="small" style={{ margin: "12px 0 0" }}>
+          Who does what, response times and everything your portal does:{" "}
+          <a href={audience === "owner" ? "/resources#landlords" : "/resources#tenants"}>Resources</a>.
+        </p>
       </div>
     </details>
   );

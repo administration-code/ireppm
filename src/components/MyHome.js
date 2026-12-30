@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { getBrowserClient } from "@/lib/supabase";
 import { SITE } from "@/lib/site";
 import MovingOut from "@/components/MovingOut";
+import PadCard from "@/components/tenant/PadCard";
 import TenantComplaints from "@/components/tenant/TenantComplaints";
 import { GettingStarted, InsuranceCard, LeaseEndCard, PayRentCard } from "@/components/tenant/TenantCards";
 import { ComingUp, FixCheck, MyDetails, MyDocuments, MyPayments, WhoToCall, loadPortal } from "@/components/tenant/TenantExtras";
@@ -137,6 +138,7 @@ export default function MyHome({ user }) {
         </div>
       ))}
       <PayRentCard homes={homes} />
+      <PadCard homes={homes} />
       <MyPayments homes={portal.homes} />
 
       <div className="stack" style={{ gap: 10 }}>

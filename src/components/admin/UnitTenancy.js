@@ -9,6 +9,8 @@ import Applicants from "./applicants/Applicants";
 import OldAddressNotices from "./OldAddressNotices";
 import CurrentTenancy from "./CurrentTenancy";
 import TenancyApplication from "./TenancyApplication";
+import BankingFiles from "./BankingFiles";
+import PadBadge from "./PadBadge";
 import RentLedger from "./RentLedger";
 import RentMonths from "./RentMonths";
 import RecordSignatures from "./signatures/RecordSignatures";
@@ -122,6 +124,7 @@ export default function UnitTenancy({ id }) {
             ) : null}
             {isMaintenanceOnly(current) ? <span className="pill maint-only">Maintenance Only</span> : null}
             {(() => { const p = unitPill(unit, current, state.applicant); return <span className={`pill ${p.cls}`}>{p.text}</span>; })()}
+            {current?.id && current.collects_rent !== false ? <PadBadge tenancyId={current.id} /> : null}
           </span>
         </div>
       </div>
@@ -141,6 +144,7 @@ export default function UnitTenancy({ id }) {
         <>
           <CurrentTenancy key={`${current.id}-${current.status}`} tenancy={current} onChanged={reload} />
           <TenancyApplication key={`app-${current.id}`} tenancy={current} />
+          {current.collects_rent !== false ? <BankingFiles key={`pad-${current.id}`} tenancy={current} tenants={sortTenants(current.tenancy_tenants || [])} /> : null}
           {isMaintenanceOnly(current) ? (
             <section className="boxed stack" aria-label="Rent">
               <h2 className="sec-title">Rent Ledger</h2>

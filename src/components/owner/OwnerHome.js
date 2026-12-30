@@ -24,6 +24,7 @@ import OwnerFaqCard from "./OwnerFaqCard";
 import OwnerInvoicesCard from "./OwnerInvoicesCard";
 import OwnerAgreements from "./OwnerAgreements";
 import EmailPrefs from "@/components/EmailPrefs";
+import OwnerBankingCard from "./OwnerBankingCard";
 
 async function loadPortal() {
   const sb = getBrowserClient();
@@ -190,6 +191,7 @@ export default function OwnerHome() {
           <OwnerImprovementsCard />
         </>
       )}
+      {leasingOnly ? null : <OwnerBankingCard />}
       <OwnerComplaintsCard />
       <OwnerExpensesCard />
       <OwnerInvoicesCard />

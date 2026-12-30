@@ -376,6 +376,35 @@ export async function buildToday(sb) {
     }
   }
 
+  // 6a. Banking details from the portals waiting to be set up in PayProp (0137). Each stays until staff tap
+  // "Set up in PayProp" / "PAD Set Up".
+  {
+    const { data: bank, error: bankErr } = await sb
+      .from("banking_documents")
+      .select("id, kind, submitted_at, submitted_by_name, owner:owners(id, name, properties(address, archived)), tenancy:tenancies(id, unit:units(id, label, property:properties(address, is_practice)), tenancy_tenants(full_name, is_primary))")
+      .is("set_up_at", null)
+      .order("submitted_at");
+    if (!bankErr && (bank || []).length) {
+      const rows = bank.filter((b) => !(b.kind === "pad" && b.tenancy?.unit?.property?.is_practice));
+      const lines = rows.map((b) => {
+        if (b.kind === "payout") {
+          const props = (b.owner?.properties || []).filter((p) => !p.archived).map((p) => p.address).join("; ");
+          return `Banking details received: ${b.owner?.name || "a landlord"}${props ? `, ${props}` : ""} (${md(b.submitted_at)}). Set up payouts in PayProp.`;
+        }
+        const t = b.tenancy;
+        const who = b.submitted_by_name || (t?.tenancy_tenants || []).find((x) => x.is_primary)?.full_name || t?.tenancy_tenants?.[0]?.full_name || "a tenant";
+        return `PAD form received: ${who}, ${[t?.unit?.property?.address, t?.unit?.label].filter(Boolean).join(", ")} (${md(b.submitted_at)}). Set up PAD in PayProp.`;
+      });
+      if (lines.length)
+        sections.push({
+          title: `Banking details to set up in PayProp (${lines.length})`,
+          lines: cap(lines, "Owners"),
+          actions: Object.fromEntries(rows.slice(0, MAX).map((b, i) => [i, { type: "banking_set_up", id: b.id, label: b.kind === "payout" ? "Set Up in PayProp" : "PAD Set Up" }])),
+          urgent: Object.fromEntries(rows.slice(0, MAX).map((_, i) => [i, true])),
+        });
+    }
+  }
+
   // 6b. Vacant units that can't take online applications: no live listing, or a live listing with no unit linked
   // (an application on it can't be sent to the landlord).
   {

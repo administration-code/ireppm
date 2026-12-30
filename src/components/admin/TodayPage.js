@@ -23,6 +23,7 @@ export default function TodayPage() {
 
   async function act(a, line) {
     if (a.type === "notice_not_needed" && !window.confirm(`Clear this notice? It won't be served, and it comes off this list and Chuck's Notices to Serve.\n\n${line}`)) return;
+    if (a.type === "banking_set_up" && !window.confirm(`Done in PayProp? This records the date, takes it off this list and emails them that it's set up.\n\n${line}`)) return;
     setBusy(a.id);
     const { data: s } = await getBrowserClient().auth.getSession();
     const res = await fetch("/api/admin/today", {
@@ -82,11 +83,11 @@ export default function TodayPage() {
               {s.lines.map((l, i) => (
                 <li key={i} className={s.urgent?.[i] ? "today-urgent" : undefined}>
                   {l}
-                  {s.actions?.[i]?.type === "notice_not_needed" ? (
+                  {s.actions?.[i] ? (
                     <>
                       {" "}
                       <button type="button" className="link-btn small" onClick={() => act(s.actions[i], l)} disabled={busy === s.actions[i].id}>
-                        Not Needed
+                        {s.actions[i].label || "Not Needed"}
                       </button>
                     </>
                   ) : null}
