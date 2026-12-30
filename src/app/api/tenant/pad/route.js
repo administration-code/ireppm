@@ -3,7 +3,7 @@ import { getSupabaseAdmin } from "@/lib/supabase-admin";
 import { userFromRequest } from "@/lib/server-auth";
 import { prepareUpload, recordBanking } from "@/lib/banking";
 import { startPad } from "@/lib/pad";
-import { PAD_START, firstPaymentDate } from "@/lib/pad-form";
+import { PAD_CUTOFF, PAD_START, firstPaymentDate } from "@/lib/pad-form";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -48,7 +48,7 @@ export async function GET(request) {
               : "none";
       return { tenancy_id: t.id, status, first_payment: firstPaymentDate(t.rent_due_day) };
     });
-  return NextResponse.json({ start: PAD_START, homes });
+  return NextResponse.json({ start: PAD_START, cutoff: PAD_CUTOFF, homes });
 }
 
 export async function POST(request) {

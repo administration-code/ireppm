@@ -43,7 +43,8 @@ export default function PadCard({ homes = [] }) {
       <h3>Pay Rent Automatically (PAD)</h3>
       <p className="small" style={{ margin: 0 }}>
         With pre-authorized debit (PAD), your rent comes out of your bank account automatically through PayProp on the day it&apos;s due, so
-        you never miss a payment. <b>Available from {longDay(state.start)}.</b> You sign PayProp&apos;s form online: we fill in your details and
+        you never miss a payment. <b>Sign up now: automatic payments start {longDay(state.start)}.</b> To start with the{" "}
+        {longDay(state.start)} rent, sign up by {longDay(state.cutoff)} so we have time to set it up. You sign PayProp&apos;s form online: we fill in your details and
         you add your bank details. Your banking information goes through our secure portal only, never by email. You can cancel with 30
         days&apos; notice.
       </p>

@@ -8,10 +8,12 @@ import { PAD_PDF_BASE64 } from "@/lib/pad-form-pdf";
 //
 // Positions are in PDF points from the top-left of the A4 page (595 x 842), measured from the form's lines.
 
-// PAD sign-ups start February 1, 2027.
+// Sign-ups are open now; the first debits are February 1, 2027.
 export const PAD_START = "2027-02-01";
-// PayProp needs time to set it up before the first debit.
-const LEAD_DAYS = 10;
+// IRep needs the form at least 17 days before the first debit to set it up in PayProp: in by January 15
+// for February 1 (later than that, the next rent date).
+export const LEAD_DAYS = 17;
+export const PAD_CUTOFF = "2027-01-15";
 
 const pad2 = (n) => String(n).padStart(2, "0");
 const isoDate = (d) => `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;

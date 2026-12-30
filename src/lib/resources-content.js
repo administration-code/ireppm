@@ -31,7 +31,7 @@ Business hours are Monday to Friday, 9 a.m. to 5 p.m., excluding statutory holid
 - Find your lease and other documents
 - Read the notices we've sent you, including notices of entry
 - Give notice to end your tenancy (N9) online
-- Sign up to pay rent automatically by pre-authorized debit (PAD), from February 1, 2027`,
+- Sign up to pay rent automatically by pre-authorized debit (PAD): payments start February 1, 2027 (sign up by January 15)`,
   },
   {
     key: "resources.owner_portal",

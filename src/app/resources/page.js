@@ -71,8 +71,9 @@ export default async function ResourcesPage() {
             <A href="https://payprop.com/ca">PayProp</A>.
           </p>
           <p id="pad">
-            <b>Pay automatically (PAD).</b> From February 1, 2027 you can have your rent taken from your bank account automatically through
-            PayProp, on the day it&apos;s due. Sign up in your <Link href="/account#pad">tenant portal</Link> under Pay Rent Automatically (PAD):
+            <b>Pay automatically (PAD).</b> You can have your rent taken from your bank account automatically through PayProp, on the day
+            it&apos;s due. Sign-up is open now and automatic payments start February 1, 2027: sign up by January 15 to start with the February
+            rent. Sign up in your <Link href="/account#pad">tenant portal</Link> under Pay Rent Automatically (PAD):
             your details are filled in, you add your bank details and sign online. Never email a PAD form or void cheque.
           </p>
           <p>{PAYMENT_INFO.fallbackNote}</p>
