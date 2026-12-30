@@ -53,6 +53,7 @@ export const NAV_GROUPS = [
       { key: "manage-tenants", label: "Manage Tenants", href: "/admin/tenants" },
       { key: "rent", label: "Rent", href: "/admin/rent", count: "unmatchedPayments", note: "to match" },
       { key: "draw", label: "Paid by 7th & Draw", href: "/admin/rent/draw" },
+      { key: "pad", label: "PAD Enrolment", href: "/admin/rent/pad" },
       { key: "payprop-letters", label: "PayProp Letters", href: "/admin/payprop-letters" },
       { key: "notices", label: "Notices", href: "/admin/notices", count: "earlyMoveOuts", note: "early move-out" },
       { key: "complaints", label: "Complaints", href: "/admin/complaints", count: "complaintsOpen", note: "open" },
