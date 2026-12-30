@@ -193,6 +193,7 @@ export async function GET(request) {
   result.documentCleanup = await deleteExpiredDocuments(sb);
   result.sensitiveCleanup = await deleteExpiredSensitive(sb);
   result.peopleFilesCleanup = await deleteExpiredPeopleFiles(sb);
+  result.approvedCleanup = await deleteApprovedAfterTenancy(sb);
   result.applicantCleanup = await deleteWithdrawnApplicantDocs(sb);
   result.screeningCleanup = await deleteExpiredScreeningReports(sb);
   result.creditReminders = await remindOverdueCreditChecks(sb);
@@ -502,6 +503,81 @@ async function deleteExpiredPeopleFiles(sb) {
     summary.files += rows.length;
   }
   if (summary.files) await sb.from("document_deletions").insert({ files_deleted: summary.files, reason: "Co-applicant and guarantor files, 30 days after a decline or withdrawal" });
+  return summary;
+}
+
+// Approved applicants (0136): 90 days after the tenancy from the application ends (or 90 days after approval
+// if no lease was signed), their uploaded documents, credit reports, co-applicant and guarantor files, and the
+// ID saved for the application or tenancy are deleted. Notes, the decision and the signed lease are kept.
+// Counts only.
+const APPROVED_RETENTION_DAYS = 90;
+async function deleteApprovedAfterTenancy(sb) {
+  const summary = { files: 0, applications: 0, skipped: 0 };
+  const [{ data: rows, error }, { data: apps, error: e2 }] = await Promise.all([
+    sb.rpc("approved_files_due", { p_days: APPROVED_RETENTION_DAYS }),
+    sb.rpc("approved_applications_due", { p_days: APPROVED_RETENTION_DAYS }),
+  ]);
+  if (error || e2) {
+    const msg = (error || e2).message || "";
+    return { ...summary, error: /approved_(files|applications)_due/.test(msg) ? "not set up (0136)" : "lookup failed" };
+  }
+  const failedApps = new Set();
+  const failedRefs = new Set();
+  // Remove from storage, per bucket in batches; any failure leaves that record for tomorrow.
+  for (const bucket of ["applicant-docs", "screening-reports"]) {
+    const list = (rows || []).filter((r) => r.bucket === bucket && r.file_path);
+    for (let i = 0; i < list.length; i += 100) {
+      const batch = list.slice(i, i + 100);
+      const { error: rmErr } = await sb.storage.from(bucket).remove(batch.map((r) => r.file_path));
+      if (rmErr) {
+        for (const r of batch) {
+          failedRefs.add(r.ref_id);
+          if (["applicant_document", "credit_report", "people"].includes(r.source)) failedApps.add(r.ref_id);
+        }
+        summary.skipped += batch.length;
+      }
+    }
+  }
+  const ok = (rows || []).filter((r) => !failedRefs.has(r.ref_id));
+  summary.files = ok.length;
+
+  // The applicant's own uploads (their profile documents).
+  const byUser = new Map();
+  for (const r of ok.filter((x) => x.source === "applicant_document")) {
+    if (!byUser.has(r.user_id)) byUser.set(r.user_id, []);
+    byUser.get(r.user_id).push(r.file_path);
+  }
+  for (const [userId, paths] of byUser) await sb.from("applicant_documents").delete().eq("user_id", userId).in("file_path", paths);
+
+  // Approved applications: clear the file lists and mark them done (also those with nothing left to delete).
+  const doneApps = (apps || []).map((a) => a.application_id).filter((id) => !failedApps.has(id));
+  const removedDocs = new Set(ok.filter((r) => r.source === "applicant_document").map((r) => r.ref_id));
+  const now = new Date().toISOString();
+  for (const id of doneApps) {
+    await sb
+      .from("applications")
+      .update({
+        ...(removedDocs.has(id) ? { documents: [] } : {}),
+        credit_report_path: null,
+        credit_reports: [],
+        people_documents: [],
+        docs_deleted_at: now,
+      })
+      .eq("id", id);
+  }
+  summary.applications = doneApps.length;
+
+  const sensitiveIds = [...new Set(ok.filter((r) => r.source === "sensitive").map((r) => r.ref_id))];
+  if (sensitiveIds.length) await sb.from("sensitive_documents").delete().in("id", sensitiveIds);
+  const applicantIds = [...new Set(ok.filter((r) => r.source === "manual_applicant").map((r) => r.ref_id))];
+  if (applicantIds.length) await sb.from("applicants").update({ documents: [], docs_deleted_at: now }).in("id", applicantIds);
+
+  if (summary.files) {
+    await sb.from("document_deletions").insert({
+      files_deleted: summary.files,
+      reason: `Approved tenants' application files and ID, ${APPROVED_RETENTION_DAYS} days after the tenancy ended`,
+    });
+  }
   return summary;
 }
 

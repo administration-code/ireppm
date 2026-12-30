@@ -9,11 +9,12 @@ import { deleteLeasingRecord } from "@/lib/delete-records";
 import AppFileButton from "@/components/AppFileButton";
 import SensitiveDocs from "@/components/admin/SensitiveDocs";
 import ApplicationReview from "@/components/admin/ApplicationReview";
+import ClosedList from "@/components/admin/ClosedList";
 import DeclineNotice from "@/components/admin/DeclineNotice";
 import { listingTitle } from "@/lib/format";
 import { INCOME_TYPES } from "@/lib/documents";
 import { docLabel } from "@/lib/application-client";
-import { APPLICATION_STATUS, prettyDateTime, updateRow } from "@/lib/admin-requests";
+import { APPLICATION_STATUS, applicationClosed, prettyDateTime, updateRow } from "@/lib/admin-requests";
 
 const DELETE_AFTER_DAYS = 80;
 const UNAPPROVED_WARNING = "The landlord hasn't approved this applicant. Approve anyway?";
@@ -230,7 +231,15 @@ function ApplicationItem({ app, onChange, onRemove, earlier = [] }) {
         </span>
       </div>
       {app.status === "declined" ? <DeclineNotice app={app} onChange={onChange} /> : null}
-      {app.status === "approved" ? (
+      {app.status === "approved" && app.tenancy ? (
+        <p className="small retention-note">
+          Lease signed. This application is also on the{" "}
+          <Link href={`/admin/units/${app.tenancy.unit_id}#application`}>unit&apos;s page</Link>.{" "}
+          {app.docs_deleted_at
+            ? "Files deleted as promised in our privacy policy (90 days after the tenancy ended)."
+            : "Files are kept during the tenancy and deleted 90 days after it ends."}
+        </p>
+      ) : app.status === "approved" ? (
         <>
           <Link className="btn ghost sm" style={{ justifySelf: "start" }} href={`/admin/signatures/new?kind=lease&application=${app.id}`}>
             Send Lease for Signature
@@ -265,11 +274,29 @@ export default function ApplicationsPanel({ applications, onChange, onRemove }) 
       </div>
     );
   }
+  const groups = groupApplications(applications);
+  const open = groups.filter((g) => !applicationClosed(g.latest));
+  const closed = groups.filter((g) => applicationClosed(g.latest));
   return (
-    <ul className="req-list">
-      {groupApplications(applications).map(({ latest, earlier }) => (
-        <ApplicationItem key={latest.id} app={latest} earlier={earlier} onChange={onChange} onRemove={onRemove} />
-      ))}
-    </ul>
+    <div className="stack" style={{ gap: 12 }}>
+      {open.length ? (
+        <ul className="req-list">
+          {open.map(({ latest, earlier }) => (
+            <ApplicationItem key={latest.id} app={latest} earlier={earlier} onChange={onChange} onRemove={onRemove} />
+          ))}
+        </ul>
+      ) : (
+        <p className="small" style={{ margin: 0 }}>
+          No open website applications.
+        </p>
+      )}
+      <ClosedList count={closed.length} what="applications">
+        <ul className="req-list">
+          {closed.map(({ latest, earlier }) => (
+            <ApplicationItem key={latest.id} app={latest} earlier={earlier} onChange={onChange} onRemove={onRemove} />
+          ))}
+        </ul>
+      </ClosedList>
+    </div>
   );
 }

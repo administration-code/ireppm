@@ -12,7 +12,7 @@ export default function PrivacyPage() {
         <div className="prose">
           <span className="eyebrow">Privacy Policy</span>
           <h1>How We Handle Your Information</h1>
-          <p className="small">Last updated October 2026</p>
+          <p className="small">Last updated December 2026</p>
 
           <p>
             {SITE.name} collects personal information to show rental properties, arrange showings, assess rental
@@ -96,8 +96,12 @@ export default function PrivacyPage() {
             never record ID or licence numbers: we only note that your ID was checked, by whom and when. The landlord
             reviews your application, but sees photo ID and sensitive documents only on a secure IRep page that expires
             after 15 minutes, can&apos;t be downloaded, and records each view. You can remove documents from your profile at
-            any time. Records for approved tenants are kept for the length of the tenancy
-            and as required by law afterward.
+            any time. If you&apos;re approved and become a tenant, we keep your application and its documents for the length
+            of the tenancy. Within 90 days after the tenancy ends, we delete your photo ID, other sensitive documents,
+            income documents and credit report. If an approved application doesn&apos;t lead to a signed lease, we delete
+            them within 90 days of the approval. We keep your lease, payment records and our notes about your tenancy as
+            long as the law requires (for example, tax and accounting records, and any dispute at the Landlord and Tenant
+            Board).
           </p>
 
           <h2>Your Choices</h2>

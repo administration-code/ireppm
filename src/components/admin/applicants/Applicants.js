@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useState } from "react";
+import ClosedList from "@/components/admin/ClosedList";
 import Link from "next/link";
 import { getBrowserClient } from "@/lib/supabase";
 import { money } from "@/lib/format";
@@ -99,8 +100,9 @@ export default function Applicants({ unitId = null, canAdd = true, title = "Appr
         />
       ) : null}
       {state.list.length ? (
+        <>
         <ul className="req-list">
-          {[...open, ...closed].map((a) => (
+          {open.map((a) => (
             <ApplicantCard
               key={a.id}
               a={a}
@@ -112,6 +114,23 @@ export default function Applicants({ unitId = null, canAdd = true, title = "Appr
             />
           ))}
         </ul>
+        {!open.length && !unitId ? <p className="small" style={{ margin: 0 }}>No open applicants added by hand.</p> : null}
+        <ClosedList count={closed.length} what="applicants">
+          <ul className="req-list">
+            {closed.map((a) => (
+              <ApplicantCard
+                key={a.id}
+                a={a}
+                units={state.units}
+                lease={currentLease(state.leases.filter((l) => l.applicant_id === a.id))}
+                loose={state.loose.filter((l) => l.unit_id === a.unit_id)}
+                showUnit={!unitId}
+                onChange={reload}
+              />
+            ))}
+          </ul>
+        </ClosedList>
+        </>
       ) : !adding && !unitId ? (
         <p className="small">No applicants added by hand.</p>
       ) : null}

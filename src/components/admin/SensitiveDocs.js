@@ -213,9 +213,13 @@ export default function SensitiveDocs({ applicationId, tenancyId, tenants = null
       {applicationId ? (
         <p className="small" style={{ margin: 0 }}>
           The landlord sees these only on a secure page that expires, with a watermark and no download. They&apos;re deleted 30 days after the application is
-          declined or withdrawn.
+          declined or withdrawn, or 90 days after the tenancy ends if approved.
         </p>
-      ) : null}
+      ) : (
+        <p className="small" style={{ margin: 0 }}>
+          Deleted automatically 90 days after this tenancy ends, as our privacy policy says.
+        </p>
+      )}
       {(state?.views || []).length ? (
         <details>
           <summary className="small">Views ({state.views.length})</summary>

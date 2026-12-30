@@ -41,9 +41,10 @@ export const DOC_TYPES = [
 ];
 
 export const CONSENT_TEXT =
-  "I authorize IRep Property Management to obtain a consumer credit report about me through its tenant screening provider, to contact the references I list, and to share my application, the documents I attach, my references and the credit report with the owner of the property I apply for, who will review them for the purpose of evaluating my rental application. I understand the owner sees my photo ID and other sensitive documents only on a secure IRep page that expires, can't be downloaded and records each view, and that IRep records only that my ID was checked, never its number. If my application is declined or I withdraw it, IRep deletes my photo ID and sensitive documents within 30 days and my other application documents within 90 days.";
+  "I authorize IRep Property Management to obtain a consumer credit report about me through its tenant screening provider, to contact the references I list, and to share my application, the documents I attach, my references and the credit report with the owner of the property I apply for, who will review them for the purpose of evaluating my rental application. I understand the owner sees my photo ID and other sensitive documents only on a secure IRep page that expires, can't be downloaded and records each view, and that IRep records only that my ID was checked, never its number. If my application is declined or I withdraw it, IRep deletes my photo ID and sensitive documents within 30 days and my other application documents within 90 days. If I'm approved, IRep deletes my photo ID, sensitive documents, income documents and credit report within 90 days after my tenancy ends (or after the approval, if no lease is signed).";
 
 // When the consent wording last changed. Consent given before this must be given again.
+// (Not bumped for the Dec 2026 sentence on approved tenants: it only shortens how long IRep keeps files.)
 export const CONSENT_UPDATED = "2026-11-21T17:00:00Z";
 export const consentCurrent = (at) => Boolean(at) && new Date(at) >= new Date(CONSENT_UPDATED);
 

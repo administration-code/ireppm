@@ -68,6 +68,20 @@ export function sortNewest(list) {
   return [...list].sort(newestFirst);
 }
 
+// The tenancy each application became (once the lease is signed), for the Closed list and the unit link.
+async function withTenancies(sb, r) {
+  if (r.error || !r.data?.length) return r;
+  const { data } = await sb.from("tenancies").select("id, application_id, unit_id, status, start_date").not("application_id", "is", null);
+  const byApp = new Map((data || []).map((t) => [t.application_id, t]));
+  return { ...r, data: r.data.map((a) => ({ ...a, tenancy: byApp.get(a.id) || null })) };
+}
+
+// Closed: declined, withdrawn, or approved with the lease signed (a tenancy exists). Approved without a
+// signed lease is still open: the lease needs sending or signing.
+export function applicationClosed(a) {
+  return a.status === "declined" || a.status === "withdrawn" || (a.status === "approved" && Boolean(a.tenancy));
+}
+
 export async function loadInbox() {
   const sb = getBrowserClient();
   const [showings, applications, inquiries, deletions, deleted] = await Promise.all([
@@ -80,9 +94,13 @@ export async function loadInbox() {
     (async () => {
       const cols =
         "id, user_id, listing_id, applicant_name, applicant_email, applicant_phone, applicant_address, applicant_dob, credit_check_started_at, credit_reminder_sent_at, rental_references, credit_summary, credit_report_path, credit_checked_at, reference_notes, owner_id, owner_review_status, owner_review_sent_at, owner_decided_at, owner_decision_note, income_type, documents, credit_consent, consent_at, status, staff_notes, created_at, decided_at, decline_notice_sent_at, decline_reasons, listing:listings(address, unit, slug)";
-      // Co-applicants and guarantor (0131); without them before the migration.
-      const r = await sb.from("applications").select(`${cols}, co_applicants, guarantor, people_documents, credit_reports`).order("created_at", { ascending: false });
-      return r.error ? sb.from("applications").select(cols).order("created_at", { ascending: false }) : r;
+      // Co-applicants and guarantor (0131) and the retention date (0136); without them before those migrations.
+      const people = `${cols}, co_applicants, guarantor, people_documents, credit_reports`;
+      for (const c of [`${people}, docs_deleted_at`, people]) {
+        const r = await sb.from("applications").select(c).order("created_at", { ascending: false });
+        if (!r.error) return withTenancies(sb, r);
+      }
+      return withTenancies(sb, await sb.from("applications").select(cols).order("created_at", { ascending: false }));
     })(),
     sb
       .from("landlord_inquiries")

@@ -8,6 +8,7 @@ import { TENANCY_FIELDS, TENANT_FIELDS, UNIT_FIELDS, UNIT_STATUS, bedsBaths, cur
 import Applicants from "./applicants/Applicants";
 import OldAddressNotices from "./OldAddressNotices";
 import CurrentTenancy from "./CurrentTenancy";
+import TenancyApplication from "./TenancyApplication";
 import RentLedger from "./RentLedger";
 import RentMonths from "./RentMonths";
 import RecordSignatures from "./signatures/RecordSignatures";
@@ -19,11 +20,12 @@ function PastLedger({ tenancy }) {
     <div className="stack" style={{ marginTop: 12 }}>
       {isMaintenanceOnly(tenancy) ? null : <RentLedger tenancy={tenancy} />}
       <NoticesPanel tenancyId={tenancy.id} />
+      <TenancyApplication tenancy={tenancy} />
       <InspectionsList unitId={tenancy.unit_id} tenancyId={tenancy.id} title="Inspections for This Tenancy" />
     </div>
   ) : (
     <button type="button" className="btn ghost sm" style={{ marginTop: 12 }} onClick={() => setOpen(true)}>
-      Show rent ledger, notices and inspections
+      Show rent ledger, notices, application and inspections
     </button>
   );
 }
@@ -138,6 +140,7 @@ export default function UnitTenancy({ id }) {
       {current ? (
         <>
           <CurrentTenancy key={`${current.id}-${current.status}`} tenancy={current} onChanged={reload} />
+          <TenancyApplication key={`app-${current.id}`} tenancy={current} />
           {isMaintenanceOnly(current) ? (
             <section className="boxed stack" aria-label="Rent">
               <h2 className="sec-title">Rent Ledger</h2>
